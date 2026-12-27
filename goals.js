@@ -3,7 +3,7 @@
 
 import {
   load, update, newId, MAX_AREAS, sortedAreas, findArea, findGoal,
-  goalsForArea, goalProgress, areaProgress,
+  goalsForArea, goalProgress, areaProgress, goalMetric, metricRemaining, formatMetric,
 } from './store.js';
 import {
   icons, esc, AREA_EMOJIS, openDialog, closeDialog, confirmDialog,
@@ -162,11 +162,15 @@ export function areaView(areaId) {
     const pct = goalProgress(goal);
     const milestones = goal.milestones ?? [];
     const done = milestones.filter((m) => m.done).length;
+    const metric = goalMetric(goal);
+    const meta = metric
+      ? `${formatMetric(metric.current, metric.unit)} of ${formatMetric(metric.target, metric.unit)}`
+      : milestones.length ? `${done}/${milestones.length} milestones` : 'No milestones yet';
     return `
       <a class="goal-card" href="#/goal/${esc(goal.id)}">
         <div class="goal-card-top">
           <h3 class="goal-card-title">${esc(goal.title)}</h3>
-          <span class="goal-card-meta">${milestones.length ? `${done}/${milestones.length} milestones` : 'No milestones yet'}</span>
+          <span class="goal-card-meta">${esc(meta)}</span>
         </div>
         <div class="progress">
           <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
@@ -336,6 +340,7 @@ function goalFormView({ goalId = null, areaId = null }) {
 
   const editing = Boolean(goal);
   const selectedAreaId = goal?.areaId ?? areaId ?? areas[0].id;
+  const metric = goal ? goalMetric(goal) : null;
   const cancelHref = editing
     ? `#/goal/${esc(goal.id)}`
     : (areaId && findArea(data, areaId) ? `#/dashboard/${esc(areaId)}` : '#/dashboard');
@@ -361,6 +366,37 @@ function goalFormView({ goalId = null, areaId = null }) {
       </div>
 
       <div class="field">
+        <label id="goal-mode-label">How do you track progress?</label>
+        <div class="day-picker" role="group" aria-labelledby="goal-mode-label">
+          <button type="button" class="day-chip${metric ? '' : ' selected'}" data-mode="milestones" aria-pressed="${!metric}">Milestones</button>
+          <button type="button" class="day-chip${metric ? ' selected' : ''}" data-mode="number" aria-pressed="${Boolean(metric)}">A number</button>
+        </div>
+      </div>
+
+      <div id="goal-metric-fields" class="form-stack"${metric ? '' : ' hidden'}>
+        <div class="metric-grid">
+          <div class="field">
+            <label for="goal-metric-start">Start</label>
+            <input id="goal-metric-start" class="input" type="number" inputmode="decimal" step="any" placeholder="e.g. 0" value="${metric ? esc(metric.start) : ''}">
+          </div>
+          <div class="field">
+            <label for="goal-metric-current">Current <span class="optional">(now)</span></label>
+            <input id="goal-metric-current" class="input" type="number" inputmode="decimal" step="any" placeholder="Same as start" value="${metric ? esc(metric.current) : ''}">
+          </div>
+          <div class="field">
+            <label for="goal-metric-target">Target</label>
+            <input id="goal-metric-target" class="input" type="number" inputmode="decimal" step="any" placeholder="e.g. 5000" value="${metric ? esc(metric.target) : ''}">
+          </div>
+          <div class="field">
+            <label for="goal-metric-unit">Unit <span class="optional">(optional)</span></label>
+            <input id="goal-metric-unit" class="input" maxlength="8" autocomplete="off" spellcheck="false" placeholder="e.g. £, kg" value="${metric ? esc(metric.unit) : ''}">
+          </div>
+        </div>
+        <p class="field-help">For example: save from £0 to £5,000, or lose weight from 85 kg to 75 kg. You update the current number as you go.</p>
+        <p class="field-error" data-metric-error hidden></p>
+      </div>
+
+      <div class="field">
         <label for="goal-why">Why this matters <span class="optional">(optional)</span></label>
         <textarea id="goal-why" class="input" rows="3" maxlength="500" placeholder="How will this goal improve your year?">${esc(goal?.why ?? '')}</textarea>
       </div>
@@ -377,6 +413,23 @@ function goalFormView({ goalId = null, areaId = null }) {
 
 function mountGoalForm(root, { goalId = null, areaId = null } = {}) {
   const form = root.querySelector('#goal-form');
+  const metricFields = root.querySelector('#goal-metric-fields');
+  const metricError = root.querySelector('[data-metric-error]');
+  let mode = root.querySelector('.day-chip[data-mode].selected')?.dataset.mode ?? 'milestones';
+
+  root.querySelectorAll('.day-chip[data-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      mode = btn.dataset.mode;
+      root.querySelectorAll('.day-chip[data-mode]').forEach((other) => {
+        const on = other === btn;
+        other.classList.toggle('selected', on);
+        other.setAttribute('aria-pressed', String(on));
+      });
+      metricFields.hidden = mode !== 'number';
+      metricError.hidden = true;
+    });
+  });
+
   form.addEventListener('submit', (event) => {
     event.preventDefault();
 
@@ -394,6 +447,30 @@ function mountGoalForm(root, { goalId = null, areaId = null } = {}) {
     const why = root.querySelector('#goal-why').value.trim();
     const targetDate = root.querySelector('#goal-target').value || '';
 
+    let metric = null;
+    if (mode === 'number') {
+      const readNumber = (selector) => {
+        const raw = root.querySelector(selector).value.trim();
+        return raw === '' ? null : Number(raw);
+      };
+      const fail = (message, selector) => {
+        metricError.textContent = message;
+        metricError.hidden = false;
+        root.querySelector(selector).focus();
+      };
+      const start = readNumber('#goal-metric-start');
+      const target = readNumber('#goal-metric-target');
+      const currentRaw = readNumber('#goal-metric-current');
+      const unit = root.querySelector('#goal-metric-unit').value.trim().slice(0, 8);
+
+      if (start === null || !Number.isFinite(start)) { fail('Enter the starting number.', '#goal-metric-start'); return; }
+      if (target === null || !Number.isFinite(target)) { fail('Enter the target number.', '#goal-metric-target'); return; }
+      if (start === target) { fail('Start and target must be different.', '#goal-metric-target'); return; }
+      const current = currentRaw === null ? start : currentRaw;
+      if (!Number.isFinite(current)) { fail('Enter the current number as a number.', '#goal-metric-current'); return; }
+      metric = { start, target, current, unit };
+    }
+
     if (goalId) {
       const ok = update((d) => {
         const goal = findGoal(d, goalId);
@@ -402,6 +479,8 @@ function mountGoalForm(root, { goalId = null, areaId = null } = {}) {
           goal.areaId = chosenAreaId || goal.areaId;
           goal.why = why;
           goal.targetDate = targetDate;
+          if (metric) goal.metric = metric;
+          else delete goal.metric;
           // Keep linked tasks pointing at the goal's new area.
           d.tasks.forEach((task) => {
             if (task.goalId === goalId) task.areaId = goal.areaId;
@@ -416,7 +495,7 @@ function mountGoalForm(root, { goalId = null, areaId = null } = {}) {
     } else {
       const id = newId();
       const ok = update((d) => {
-        d.goals.push({
+        const goal = {
           id,
           areaId: chosenAreaId,
           title,
@@ -425,7 +504,9 @@ function mountGoalForm(root, { goalId = null, areaId = null } = {}) {
           milestones: [],
           notes: '',
           createdAt: Date.now(),
-        });
+        };
+        if (metric) goal.metric = metric;
+        d.goals.push(goal);
       });
       if (!ok) {
         showSaveError();
@@ -469,8 +550,13 @@ function goalView(goalId) {
 
   const milestones = goal.milestones ?? [];
   const doneCount = milestones.filter((m) => m.done).length;
+  const metric = goalMetric(goal);
   const pct = goalProgress(goal);
-  const complete = milestones.length > 0 && doneCount === milestones.length;
+  const complete = metric ? pct >= 100 : (milestones.length > 0 && doneCount === milestones.length);
+  const remaining = metric ? metricRemaining(metric) : 0;
+  const progressNote = metric
+    ? `${formatMetric(metric.current, metric.unit)} of ${formatMetric(metric.target, metric.unit)}`
+    : milestones.length ? `${doneCount} of ${milestones.length} milestones done` : 'No milestones yet';
 
   const linkedTasks = data.tasks
     .filter((task) => task.goalId === goal.id)
@@ -495,9 +581,14 @@ function goalView(goalId) {
       <div class="goal-progress">
         <div class="goal-progress-top">
           <span class="goal-pct">${pct}%${complete ? '<span class="badge-done">Complete</span>' : ''}</span>
-          <span class="goal-pct-note">${milestones.length ? `${doneCount} of ${milestones.length} milestones done` : 'No milestones yet'}</span>
+          <span class="goal-pct-note">${esc(progressNote)}</span>
         </div>
         <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Goal progress"><div class="progress-fill" style="width:${pct}%"></div></div>
+        ${metric ? `
+        <div class="goal-metric-line">
+          <span>${remaining > 0 ? `<strong>${esc(formatMetric(remaining, metric.unit))}</strong> to go` : '<strong>Target reached</strong>'}</span>
+          <span>Started at ${esc(formatMetric(metric.start, metric.unit))}</span>
+        </div>` : ''}
       </div>
     </section>
 
@@ -507,6 +598,19 @@ function goalView(goalId) {
         <p class="goal-why">${esc(goal.why)}</p>
       </section>` : ''}
 
+    ${metric ? `
+    <section class="card" aria-label="Update progress">
+      <div class="card-head">
+        <h2 class="card-title">Update progress</h2>
+        <span class="card-count">Now: ${esc(formatMetric(metric.current, metric.unit))}</span>
+      </div>
+      <p class="list-empty">Type the new number and tap Save.</p>
+      <form id="metric-form" class="inline-add" novalidate>
+        <input id="metric-input" class="input" type="number" inputmode="decimal" step="any" value="${esc(metric.current)}" aria-label="Current number">
+        <button type="submit" class="btn btn-ghost">${icons.check} Save</button>
+      </form>
+      <p class="field-error" data-metric-error hidden></p>
+    </section>` : `
     <section class="card" aria-label="Milestones">
       <div class="card-head">
         <h2 class="card-title">Milestones</h2>
@@ -519,7 +623,7 @@ function goalView(goalId) {
         <input id="milestone-input" class="input" maxlength="90" autocomplete="off" placeholder="Add a milestone…" aria-label="New milestone">
         <button type="submit" class="btn btn-ghost">${icons.plus} Add</button>
       </form>
-    </section>
+    </section>`}
 
     <section class="card" aria-label="Linked tasks">
       <div class="card-head">
@@ -552,10 +656,34 @@ function setMilestone(goalId, msId, change) {
 }
 
 function mountGoal(root, goalId) {
+  // Update the current number of a number goal.
+  const metricForm = root.querySelector('#metric-form');
+  if (metricForm) {
+    const metricInput = root.querySelector('#metric-input');
+    const metricError = root.querySelector('[data-metric-error]');
+    metricForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const raw = metricInput.value.trim();
+      const value = raw === '' ? NaN : Number(raw);
+      if (!Number.isFinite(value)) {
+        metricError.textContent = 'Enter a number.';
+        metricError.hidden = false;
+        metricInput.focus();
+        return;
+      }
+      const ok = update((d) => {
+        const goal = findGoal(d, goalId);
+        if (goal && goalMetric(goal)) goal.metric.current = value;
+      });
+      if (!ok) showSaveError();
+      else render({ keepScroll: true });
+    });
+  }
+
   // Add a milestone.
   const milestoneForm = root.querySelector('#milestone-form');
   const milestoneInput = root.querySelector('#milestone-input');
-  milestoneForm.addEventListener('submit', (event) => {
+  milestoneForm?.addEventListener('submit', (event) => {
     event.preventDefault();
     const title = milestoneInput.value.trim().replace(/\s+/g, ' ');
     if (!title) {
@@ -650,7 +778,7 @@ function deleteGoal(goalId) {
 
   confirmDialog({
     title: `Delete "${goal.title}"?`,
-    text: 'The goal and its milestones will be removed. Tasks linked to it will stay, but they lose the link.',
+    text: 'The goal and its progress will be removed. Tasks linked to it will stay, but they lose the link.',
     confirmLabel: 'Delete goal',
     danger: true,
     onConfirm: () => {

@@ -10,6 +10,7 @@
 import { esc } from './ui.js';
 import {
   areaProgress, goalsForArea, sortedAreas, findArea, goalProgress, getAppearance, titleParts,
+  goalMetric, formatMetric,
 } from './store.js';
 
 const VIEW = { w: 360, h: 380 };
@@ -146,13 +147,17 @@ function focusWheel(data, area, appearance) {
     spokes.push(spoke(angle, `spoke-goal-${goal.id}`));
 
     const milestones = goal.milestones ?? [];
+    const metric = goalMetric(goal);
     const pct = goalProgress(goal);
-    const aria = milestones.length ? `${goal.title}, ${pct}% done` : `${goal.title}, no milestones yet`;
+    const hasProgress = Boolean(metric) || milestones.length > 0;
+    const aria = metric
+      ? `${goal.title}, ${formatMetric(metric.current, metric.unit)} of ${formatMetric(metric.target, metric.unit)}, ${pct}% done`
+      : milestones.length ? `${goal.title}, ${pct}% done` : `${goal.title}, no milestones yet`;
 
     nodes.push(`
       <a class="wheel-node wheel-goal-node" data-wkey="goal-${esc(goal.id)}" href="#/goal/${esc(goal.id)}" aria-label="${esc(aria)}">
         <circle class="wheel-hit" cx="${nx}" cy="${ny}" r="46" />
-        ${milestones.length ? ring(nx, ny, pct) : ''}
+        ${hasProgress ? ring(nx, ny, pct) : ''}
         <circle class="wheel-node-bg" cx="${nx}" cy="${ny}" r="${NODE_R}" />
         <text class="wheel-node-emoji" x="${nx}" y="${ny}" text-anchor="middle" dominant-baseline="central">🎯</text>
         <text class="wheel-node-label" x="${nx}" y="${(y + RING_R + 15).toFixed(1)}" text-anchor="middle">${esc(truncate(goal.title))}</text>

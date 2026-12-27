@@ -1741,6 +1741,24 @@ select.input {
 /* ---------- Habit targets and parts ---------- */
 
 .field[hidden] { display: none; }
+.form-stack[hidden] { display: none; }
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.goal-metric-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--text-dim);
+}
+
+.goal-metric-line strong { color: var(--text); }
 
 .dot.partial {
   border-color: var(--accent);

@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, weekdayOfKey } from './dates.js';
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.12.0';
-export const APP_PHASE = 12;
+export const APP_VERSION = '0.13.0';
+export const APP_PHASE = 13;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -64,6 +64,11 @@ export function validatePlanner(data) {
     if (!Array.isArray(data[key])) return `The ${key} list is missing.`;
     if (data[key].some((item) => !item || typeof item !== 'object' || typeof item.id !== 'string')) {
       return `The ${key} list has a damaged entry.`;
+    }
+  }
+  for (const goal of data.goals) {
+    if (goal.metric !== undefined && goal.metric !== null && !validMetric(goal.metric)) {
+      return 'A goal\'s number progress is damaged.';
     }
   }
   return null;
@@ -159,8 +164,53 @@ export function goalsForArea(data, areaId) {
   return data.goals.filter((goal) => goal.areaId === areaId);
 }
 
+// The number tracker of a number goal: { start, target, current, unit }.
+// Returns null for a milestone goal, or when the saved tracker is not usable.
+function validMetric(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return false;
+  if (![m.start, m.target, m.current].every((n) => typeof n === 'number' && Number.isFinite(n))) return false;
+  if (m.start === m.target) return false;
+  return m.unit === undefined || typeof m.unit === 'string';
+}
+
+export function goalMetric(goal) {
+  const m = goal?.metric;
+  if (!validMetric(m)) return null;
+  return { start: m.start, target: m.target, current: m.current, unit: typeof m.unit === 'string' ? m.unit : '' };
+}
+
+export function isMetricGoal(goal) {
+  return goalMetric(goal) !== null;
+}
+
+// Progress of a number from start to target, as 0–100. Works when the target is lower (e.g. losing weight).
+export function metricProgress(metric) {
+  const span = metric.target - metric.start;
+  if (span === 0) return 0;
+  const ratio = (metric.current - metric.start) / span;
+  return Math.round(Math.min(1, Math.max(0, ratio)) * 100);
+}
+
+// How far the current number still is from the target. 0 when the target is reached or passed.
+export function metricRemaining(metric) {
+  const dir = Math.sign(metric.target - metric.start);
+  return Math.max(0, Math.round((metric.target - metric.current) * dir * 100) / 100);
+}
+
+// A number with its unit: "£2,400", "85 kg", "12". Unit symbols such as £, $, € go in front.
+export function formatMetric(value, unit = '') {
+  const num = Number(value);
+  const text = Number.isFinite(num) ? num.toLocaleString('en-GB', { maximumFractionDigits: 2 }) : '—';
+  const u = String(unit ?? '').trim();
+  if (!u) return text;
+  return /^[^A-Za-z0-9]+$/.test(u) ? `${u}${text}` : `${text} ${u}`;
+}
+
 // Checked milestones / all milestones, as a whole number 0–100.
+// Number goals use how far the current number has moved from start to target.
 export function goalProgress(goal) {
+  const metric = goalMetric(goal);
+  if (metric) return metricProgress(metric);
   const milestones = goal.milestones ?? [];
   if (milestones.length === 0) return 0;
   const done = milestones.filter((m) => m.done).length;

@@ -4,7 +4,7 @@
 // On install the new cache is filled and takes over at once (skipWaiting + clients.claim),
 // so the new version loads silently the next time the app is opened.
 
-const CACHE_NAME = 'sams-2027-v6';
+const CACHE_NAME = 'sams-2027-v7';
 
 const APP_FILES = [
   './',
