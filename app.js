@@ -1,0 +1,261 @@
+// app.js — start-up and router for Sam's 2027.
+//
+// Routes look like "#/name" or "#/name/<id>".
+// To add a screen: add an entry to `routes` below.
+//   view(...params)        -> returns the screen HTML (called on every visit)
+//   mount(root, ...params) -> optional; runs after the HTML is in the page, for click/input handlers
+//   tab: '<id>'            -> highlights that bottom tab;  gear: true -> highlights the settings gear
+//   bare: true             -> hides the tab bar and settings gear (used by setup)
+//
+// Screens call render({ keepScroll: true }) after a change to redraw the current screen
+// without jumping to the top. Add focus: '<css selector>' to put the cursor back in a field.
+
+import {
+  load, hasData, getAppearance, findArea, MAX_AREAS, goalProgress, bestStreak, habitDoneSet,
+} from './store.js';
+import { icons, esc, todayLabel, applyAppearance, pageTitle } from './ui.js';
+import { dateKey } from './dates.js';
+import { renderWheel } from './wheel.js';
+import { openAddArea, areaView, mountArea, goalRouteView, mountGoalRoute } from './goals.js';
+import { setupView, mountSetup } from './setup.js';
+import { tasksView, mountTasks, tasksForToday, taskRow, toggleTask, openTaskDialog } from './tasks.js';
+import { habitsView, mountHabits } from './habits.js';
+import { notesView, mountNotes, noteEditorView, mountNoteEditor } from './notes.js';
+import { settingsView, mountSettings } from './settings.js';
+import { captureWheel, playWheelTransition } from './wheel-anim.js';
+
+const TABS = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { id: 'tasks', label: 'Tasks', icon: 'tasks' },
+  { id: 'habits', label: 'Habits', icon: 'habits' },
+  { id: 'notes', label: 'Notes', icon: 'notes' },
+];
+
+const app = document.getElementById('app');
+let view;
+
+/* ---------- Shell: header + view + tab bar ---------- */
+
+function buildShell() {
+  app.innerHTML = `
+    <header class="app-header">
+      <a class="brand" href="#/dashboard" aria-label="Sam's 2027, go to dashboard">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-title">Sam's 2027</span>
+      </a>
+      <div class="header-right">
+        <span class="date-label">${esc(todayLabel())}</span>
+        <a class="icon-btn" id="settings-link" href="#/settings" aria-label="Settings">${icons.settings}</a>
+      </div>
+    </header>
+
+    <main id="view" tabindex="-1"></main>
+
+    <nav class="tabbar" aria-label="Main">
+      ${TABS.map((tab) => `
+        <a class="tab" data-tab="${tab.id}" href="#/${tab.id}">
+          <span class="tab-icon">${icons[tab.icon]}</span>
+          <span>${tab.label}</span>
+        </a>`).join('')}
+    </nav>`;
+
+  view = document.getElementById('view');
+}
+
+/* ---------- Dashboard ---------- */
+
+// #/dashboard          -> root wheel (app title in the middle, areas around it)
+// #/dashboard/<areaId> -> focus wheel (that area in the middle, its goals around it)
+function dashboardView(areaId) {
+  const data = load();
+  const focus = areaId ? findArea(data, areaId) : null;
+  if (areaId && !focus) history.replaceState(null, '', '#/dashboard');
+
+  const today = dateKey();
+  const areaCount = data.areas.length;
+
+  const addArea = areaCount < MAX_AREAS
+    ? `<button type="button" class="btn btn-ghost btn-block" id="add-area-btn">${icons.plus} Add area</button>`
+    : `<p class="wheel-max">${MAX_AREAS} areas is the maximum. Delete one to add another.</p>`;
+
+  // Under the wheel: the root view offers "Add area"; the focus view offers "Add goal" and the area page.
+  const wheelActions = focus
+    ? `<div class="wheel-actions">
+        <a class="btn btn-primary btn-block" href="#/goal/new/${esc(focus.id)}">${icons.plus} Add goal</a>
+        <a class="btn btn-ghost btn-block" href="#/area/${esc(focus.id)}">${icons.edit} Area details</a>
+      </div>`
+    : `<div class="wheel-actions">${addArea}</div>`;
+
+  const todayTasks = tasksForToday(data, today);
+  const todayBody = todayTasks.length
+    ? `<div class="list">${todayTasks.map((task) => taskRow(task, { today, data })).join('')}</div>`
+    : '<p class="card-text">Nothing due today. Add a task to get started.</p>';
+
+  const goals = data.goals;
+  const average = goals.length
+    ? Math.round(goals.reduce((sum, goal) => sum + goalProgress(goal), 0) / goals.length)
+    : null;
+  const doneToday = data.tasks.filter((t) => t.done && t.completedOn === today).length;
+  const best = data.habits.reduce(
+    (max, habit) => Math.max(max, bestStreak(habit, habitDoneSet(data, habit.id), today)),
+    0
+  );
+
+  return `
+    <h1 class="screen-title">Dashboard</h1>
+
+    <section class="card card-glow hero" aria-label="${focus ? `${esc(focus.name)} goals` : 'Goal hub'}">
+      ${renderWheel(data, focus ? focus.id : null)}
+      ${wheelActions}
+    </section>
+
+    <section class="card" aria-label="Today">
+      <div class="row-between">
+        <h2 class="card-title">Today</h2>
+        <a class="link-more" href="#/tasks">All tasks →</a>
+      </div>
+      ${todayBody}
+      <button type="button" class="btn btn-ghost btn-block mt-12" id="dash-add-task-btn">${icons.plus} Add task</button>
+    </section>
+
+    <div class="stats-grid" aria-label="Your stats">
+      <div class="stat-card"><span class="stat-value">${goals.length}</span><span class="stat-label">Goals</span></div>
+      <div class="stat-card"><span class="stat-value">${average == null ? '—' : `${average}%`}</span><span class="stat-label">Average goal progress</span></div>
+      <div class="stat-card"><span class="stat-value">${doneToday}</span><span class="stat-label">Tasks done today</span></div>
+      <div class="stat-card"><span class="stat-value">${best}</span><span class="stat-label">Best habit streak (days)</span></div>
+    </div>`;
+}
+
+function mountDashboard(root) {
+  root.onclick = (event) => {
+    if (event.target.closest('#add-area-btn')) {
+      openAddArea();
+      return;
+    }
+    if (event.target.closest('#dash-add-task-btn')) {
+      openTaskDialog({ defaultDue: dateKey() });
+      return;
+    }
+    const toggle = event.target.closest('[data-task-toggle]');
+    if (toggle) {
+      if (toggleTask(toggle.dataset.taskToggle)) render({ keepScroll: true });
+      return;
+    }
+    const edit = event.target.closest('[data-task-edit]');
+    if (edit) openTaskDialog({ taskId: edit.dataset.taskEdit });
+  };
+}
+
+/* ---------- Route table ---------- */
+
+const routes = {
+  setup: { view: setupView, mount: mountSetup, bare: true },
+  dashboard: { view: dashboardView, mount: mountDashboard, tab: 'dashboard' },
+  area: { view: areaView, mount: mountArea, tab: 'dashboard' },
+  goal: { view: goalRouteView, mount: mountGoalRoute, tab: 'dashboard' },
+  tasks: { view: tasksView, mount: mountTasks, tab: 'tasks' },
+  habits: { view: habitsView, mount: mountHabits, tab: 'habits' },
+  notes: { view: notesView, mount: mountNotes, tab: 'notes' },
+  note: { view: noteEditorView, mount: mountNoteEditor, tab: 'notes' },
+  settings: { view: settingsView, mount: mountSettings, gear: true },
+};
+
+/* ---------- Router ---------- */
+
+function hasRoute(name) {
+  return Object.prototype.hasOwnProperty.call(routes, name);
+}
+
+// "#/goal/abc/edit" -> { name: 'goal', params: ['abc', 'edit'] }
+function parseHash() {
+  const path = location.hash.replace(/^#\/?/, '');
+  const parts = path.split('/').filter(Boolean).map((part) => {
+    try {
+      return decodeURIComponent(part);
+    } catch (err) {
+      return part;
+    }
+  });
+  return { name: parts[0] || '', params: parts.slice(1) };
+}
+
+function setActive(route) {
+  document.querySelectorAll('.tab').forEach((tab) => {
+    const on = tab.dataset.tab === route.tab;
+    tab.classList.toggle('active', on);
+    if (on) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  });
+
+  const gear = document.getElementById('settings-link');
+  const on = Boolean(route.gear);
+  gear.classList.toggle('active', on);
+  if (on) gear.setAttribute('aria-current', 'page');
+  else gear.removeAttribute('aria-current');
+}
+
+export function render(options = {}) {
+  let { name, params } = parseHash();
+
+  if (!hasRoute(name)) {
+    // No hash, or an unknown path: go to the dashboard.
+    history.replaceState(null, '', '#/dashboard');
+    name = 'dashboard';
+    params = [];
+  }
+
+  // First run: no saved data means the user goes through setup first.
+  const saved = hasData();
+  if (!saved && name !== 'setup') {
+    history.replaceState(null, '', '#/setup');
+    name = 'setup';
+    params = [];
+  } else if (saved && name === 'setup') {
+    history.replaceState(null, '', '#/dashboard');
+    name = 'dashboard';
+    params = [];
+  }
+
+  // Apply the saved title and highlight colour before the screen is drawn.
+  const appearance = getAppearance(saved ? load() : null);
+  applyAppearance(appearance);
+
+  const route = routes[name];
+  const html = route.view(...params);
+  if (html == null) return; // the view sent the user to another screen
+
+  const scrollY = window.scrollY;
+  app.classList.toggle('bare', Boolean(route.bare));
+
+  // Dashboard -> dashboard: save the old wheel so the new one can animate in (see wheel-anim.js).
+  const wheelMove = name === 'dashboard' && Boolean(view.querySelector('.wheel-svg'));
+  if (wheelMove) captureWheel(view);
+
+  view.innerHTML = html;
+  if (typeof route.mount === 'function') route.mount(view, ...params);
+  if (wheelMove) playWheelTransition(view);
+
+  setActive(route);
+  document.querySelector('.date-label').textContent = todayLabel();
+  document.title = pageTitle(appearance.title, name);
+
+  if (options.keepScroll) window.scrollTo(0, scrollY);
+  else window.scrollTo(0, 0);
+
+  if (options.focus) {
+    const target = view.querySelector(options.focus);
+    if (target) target.focus({ preventScroll: true });
+  }
+}
+
+buildShell();
+render();
+window.addEventListener('hashchange', () => render());
+
+// Make the app installable and usable offline: cache every app file in a service worker.
+// The service worker only runs on https or localhost, so file:// and plain http skip it.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Service worker not registered:', err));
+  });
+}

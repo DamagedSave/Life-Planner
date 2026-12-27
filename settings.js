@@ -1,0 +1,266 @@
+// settings.js — the Settings tab: export, import, reset, install help and app info.
+// Route handled here: #/settings
+
+import {
+  load, save, clear, update, emptyData, validatePlanner, getAppearance, setAppearance,
+  STORAGE_KEY, SCHEMA_VERSION, APP_VERSION, APP_PHASE, DEFAULT_TITLE,
+} from './store.js';
+import {
+  icons, esc, openDialog, closeDialog, confirmDialog, showSaveError, accentSwatches, applyAppearance,
+} from './ui.js';
+import { dateKey } from './dates.js';
+import { canInstall, isStandalone, promptInstall } from './install.js';
+
+function dataSummary(data) {
+  return `${data.areas.length} areas · ${data.goals.length} goals · ${data.tasks.length} tasks · ${data.habits.length} habits · ${data.notes.length} notes`;
+}
+
+export function settingsView() {
+  const data = load();
+  const app = getAppearance(data);
+  const installed = isStandalone();
+  const installReady = canInstall();
+
+  return `
+    <h1 class="screen-title">Settings</h1>
+    <p class="screen-sub">Appearance, backup, reset and app info.</p>
+
+    <section class="card" aria-label="Appearance">
+      <h2 class="card-title">Appearance</h2>
+      <p class="card-text">Make the app yours. Change the title and pick a highlight colour.</p>
+      <div class="field mt-12">
+        <label for="app-title-input">App title</label>
+        <input id="app-title-input" class="input" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(app.title)}" placeholder="${esc(DEFAULT_TITLE)}">
+        <p class="field-help">Shown at the top of the app. For example: Sam's 2027</p>
+      </div>
+      <p class="help-title">Highlight colour</p>
+      <div class="swatches" role="radiogroup" aria-label="Highlight colour">${accentSwatches(app.accent.id)}</div>
+    </section>
+
+    <section class="card" aria-label="Backup">
+      <h2 class="card-title">Backup</h2>
+      <p class="card-text">Save a backup file of everything on this device, or load a backup from a file.</p>
+      <div class="settings-actions">
+        <button type="button" class="btn btn-primary btn-block" id="export-btn">${icons.download} Export data</button>
+        <button type="button" class="btn btn-ghost btn-block" id="import-btn">${icons.upload} Import data</button>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+      </div>
+      <p class="saved-note" id="export-status" aria-live="polite"></p>
+    </section>
+
+    <section class="card" aria-label="Data on this device">
+      <h2 class="card-title">Data on this device</h2>
+      <p class="card-text">${esc(data ? dataSummary(data) : 'No saved data yet.')}</p>
+      <dl class="meta-list">
+        <div><dt>Storage key</dt><dd>${esc(STORAGE_KEY)}</dd></div>
+        <div><dt>Schema version</dt><dd>${esc(SCHEMA_VERSION)}</dd></div>
+        <div><dt>App version</dt><dd>${esc(APP_VERSION)} · Phase ${esc(APP_PHASE)}</dd></div>
+      </dl>
+    </section>
+
+    <section class="card" aria-label="How to install">
+      <div class="card-head">
+        <h2 class="card-title">How to install</h2>
+        ${installed ? '<span class="chip chip-ok">Installed</span>' : ''}
+      </div>
+      <p class="card-text">${installed ? 'You are using the home-screen app. It works offline.' : 'Open your planner link, then add it to your home screen. It then opens like an app and works offline.'}</p>
+      ${installReady ? `<div class="settings-actions"><button type="button" class="btn btn-primary btn-block" id="install-btn">${icons.download} Install app</button></div>` : ''}
+      <p class="help-title">iPhone (Safari)</p>
+      <ul class="help-list">
+        <li>Tap the Share button.</li>
+        <li>Tap “Add to Home Screen”, then “Add”.</li>
+      </ul>
+      <p class="help-title">Android (Chrome)</p>
+      <ul class="help-list">
+        <li>Tap the menu (three dots).</li>
+        <li>Tap “Install app” or “Add to Home screen”.</li>
+      </ul>
+    </section>
+
+    <section class="card" aria-label="Reset">
+      <h2 class="card-title">Reset</h2>
+      <p class="card-text">Remove all areas, goals, tasks, habits and notes from this device. Export a backup first if you may want them later.</p>
+      <div class="settings-actions">
+        <button type="button" class="btn btn-danger-ghost btn-block" id="reset-btn">${icons.trash} Reset all data</button>
+      </div>
+    </section>`;
+}
+
+/* ---------- Export ---------- */
+
+function exportData() {
+  const data = load();
+  if (!data) return;
+
+  const payload = { app: 'sams-2027', format: 1, exportedAt: new Date().toISOString(), data };
+  const filename = `sams-2027-backup-${dateKey()}.json`;
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+
+  const status = document.getElementById('export-status');
+  if (status) status.textContent = `Backup downloaded: ${filename}`;
+}
+
+/* ---------- Import ---------- */
+
+// Returns { data } when the file is a good backup, or { error } with a reason.
+function parseBackup(text) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    return { error: 'This file is not valid JSON. Choose a backup file made by Sam\'s 2027.' };
+  }
+
+  let raw = null;
+  if (parsed && typeof parsed === 'object' && parsed.app === 'sams-2027' && parsed.data && typeof parsed.data === 'object') {
+    raw = parsed.data;
+  } else if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray(parsed.areas)) {
+    raw = parsed; // a plan object saved without the backup wrapper
+  }
+  if (!raw) return { error: 'This file is not a Sam\'s 2027 backup.' };
+
+  const problem = validatePlanner(raw);
+  if (problem) return { error: problem };
+
+  const data = emptyData();
+  ['areas', 'goals', 'tasks', 'habits', 'notes'].forEach((key) => {
+    data[key] = raw[key];
+  });
+  data.habitLog = raw.habitLog;
+  if (raw.habitTicks && typeof raw.habitTicks === 'object' && !Array.isArray(raw.habitTicks)) data.habitTicks = raw.habitTicks;
+  if (raw.appearance && typeof raw.appearance === 'object') data.appearance = { ...raw.appearance };
+  return { data };
+}
+
+function showImportError(message) {
+  const wrap = openDialog(`
+    <h2 class="dialog-title">Import failed</h2>
+    <p class="dialog-text">${esc(message)}</p>
+    <p class="dialog-text">Your current data was not changed.</p>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-primary" data-act="ok">OK</button>
+    </div>`, { label: 'Import failed' });
+  wrap.querySelector('[data-act="ok"]').addEventListener('click', closeDialog);
+}
+
+function handleImportFile(file) {
+  if (!file) return;
+
+  file.text().then((text) => {
+    const result = parseBackup(text);
+    if (result.error) {
+      showImportError(result.error);
+      return;
+    }
+
+    const d = result.data;
+    const counts = `${d.areas.length} areas, ${d.goals.length} goals, ${d.tasks.length} tasks, ${d.habits.length} habits and ${d.notes.length} notes`;
+
+    confirmDialog({
+      title: 'Replace all current data?',
+      text: `This backup has ${counts}. Your current data on this device will be replaced. This cannot be undone.`,
+      confirmLabel: 'Replace data',
+      danger: true,
+      onConfirm: () => {
+        if (!save(d)) {
+          showSaveError();
+          return;
+        }
+        location.hash = '#/dashboard';
+      },
+    });
+  }).catch(() => showImportError('The file could not be read.'));
+}
+
+/* ---------- Reset (two confirms) ---------- */
+
+function resetAll() {
+  confirmDialog({
+    title: 'Reset all data?',
+    text: 'This removes all your areas, goals, tasks, habits and notes from this device.',
+    confirmLabel: 'Continue',
+    danger: true,
+    onConfirm: () => {
+      confirmDialog({
+        title: 'Are you sure?',
+        text: 'This cannot be undone. Export a backup first if you may want your data later.',
+        confirmLabel: 'Delete everything',
+        danger: true,
+        onConfirm: () => {
+          clear();
+          location.hash = '#/setup';
+        },
+      });
+    },
+  });
+}
+
+/* ---------- Mount ---------- */
+
+// Puts the new title / colour on screen at once, without redrawing the whole screen.
+function applyLive(root, data) {
+  const appearance = getAppearance(data);
+  applyAppearance(appearance);
+  document.title = `Settings · ${appearance.title}`;
+  root.querySelectorAll('.swatch').forEach((btn) => {
+    const on = btn.dataset.accent === appearance.accent.id;
+    btn.classList.toggle('selected', on);
+    btn.setAttribute('aria-checked', String(on));
+  });
+}
+
+export function mountSettings(root) {
+  const fileInput = root.querySelector('#import-file');
+  const titleInput = root.querySelector('#app-title-input');
+
+  if (titleInput) {
+    titleInput.addEventListener('input', () => {
+      if (!update((data) => setAppearance(data, { title: titleInput.value }))) {
+        showSaveError();
+        return;
+      }
+      applyLive(root, load());
+    });
+  }
+
+  root.onclick = (event) => {
+    const swatch = event.target.closest('[data-accent]');
+    if (swatch) {
+      if (!update((data) => setAppearance(data, { accent: swatch.dataset.accent }))) {
+        showSaveError();
+        return;
+      }
+      applyLive(root, load());
+      return;
+    }
+    if (event.target.closest('#export-btn')) {
+      exportData();
+      return;
+    }
+    if (event.target.closest('#import-btn')) {
+      fileInput.value = '';
+      fileInput.click();
+      return;
+    }
+    if (event.target.closest('#install-btn')) {
+      const button = event.target.closest('#install-btn');
+      promptInstall().then(() => button.remove());
+      return;
+    }
+    if (event.target.closest('#reset-btn')) resetAll();
+  };
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    handleImportFile(file);
+  });
+}
