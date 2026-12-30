@@ -39,6 +39,8 @@ export const icons = {
   target: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'),
   chevron: svg('<path d="m6 9 6 6 6-6"/>'),
   search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+  calendar: svg('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4"/><path d="M16 3v4"/><path d="M3 10h18"/>'),
+  trend: svg('<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>'),
   download: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
   upload: svg('<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/>'),
 };
@@ -63,6 +65,100 @@ export function esc(value) {
 // Date helpers live in dates.js so data logic can use them without the UI.
 // Re-exported here for screens that already import from ui.js.
 export { todayLabel, formatDateKey } from './dates.js';
+
+/* ---------- Date field: three styled selects so every phone looks the same ---------- */
+
+const DATE_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function dateWrap(root, id) {
+  return root.querySelector(`[data-date-field="${id}"]`);
+}
+
+// Keep the day list right for the chosen month and year (28, 29, 30 or 31 days).
+function rebuildDateDays(wrap) {
+  const daySel = wrap.querySelector('[data-date-part="day"]');
+  const month = Number(wrap.querySelector('[data-date-part="month"]').value);
+  const year = Number(wrap.querySelector('[data-date-part="year"]').value);
+  const current = daySel.value;
+  const max = month && year ? new Date(year, month, 0).getDate() : 31;
+  const keep = current && Number(current) > max ? String(max) : current;
+  let html = '<option value="">Day</option>';
+  for (let i = 1; i <= max; i += 1) {
+    const n = String(i);
+    html += `<option value="${n}"${n === keep ? ' selected' : ''}>${i}</option>`;
+  }
+  daySel.innerHTML = html;
+}
+
+export function dateField(id, value = '') {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
+  const [year, month, day] = match ? [match[1], match[2], match[3]] : ['', '', ''];
+  const thisYear = new Date().getFullYear();
+  const years = [];
+  for (let y = thisYear - 2; y <= thisYear + 10; y += 1) years.push(y);
+  if (year && !years.includes(Number(year))) years.push(Number(year));
+  years.sort((a, b) => a - b);
+
+  let days = '<option value="">Day</option>';
+  for (let i = 1; i <= 31; i += 1) {
+    const n = String(i);
+    days += `<option value="${n}"${n === day ? ' selected' : ''}>${i}</option>`;
+  }
+  let months = '<option value="">Month</option>';
+  DATE_MONTHS.forEach((name, index) => {
+    const num = String(index + 1).padStart(2, '0');
+    months += `<option value="${num}"${num === month ? ' selected' : ''}>${name}</option>`;
+  });
+  let yearOptions = '<option value="">Year</option>';
+  years.forEach((y) => {
+    yearOptions += `<option value="${y}"${String(y) === year ? ' selected' : ''}>${y}</option>`;
+  });
+
+  return `
+    <div class="date-field" data-date-field="${esc(id)}" role="group" aria-label="Date">
+      <select class="input date-part" data-date-part="day" aria-label="Day">${days}</select>
+      <select class="input date-part" data-date-part="month" aria-label="Month">${months}</select>
+      <select class="input date-part" data-date-part="year" aria-label="Year">${yearOptions}</select>
+    </div>`;
+}
+
+export function setDateField(root, id, value = '') {
+  const wrap = dateWrap(root, id);
+  if (!wrap) return;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? '');
+  const [year, month, day] = match ? [match[1], match[2], match[3]] : ['', '', ''];
+  wrap.querySelector('[data-date-part="month"]').value = month;
+  wrap.querySelector('[data-date-part="year"]').value = year;
+  rebuildDateDays(wrap);
+  wrap.querySelector('[data-date-part="day"]').value = day;
+}
+
+// The chosen date as "YYYY-MM-DD", or '' until day, month and year are all picked.
+export function readDateField(root, id) {
+  const wrap = dateWrap(root, id);
+  if (!wrap) return '';
+  const year = wrap.querySelector('[data-date-part="year"]').value;
+  const month = wrap.querySelector('[data-date-part="month"]').value;
+  const day = wrap.querySelector('[data-date-part="day"]').value;
+  if (!year || !month || !day) return '';
+  const check = new Date(Number(year), Number(month) - 1, Number(day));
+  if (check.getFullYear() !== Number(year) || check.getMonth() !== Number(month) - 1 || check.getDate() !== Number(day)) {
+    return '';
+  }
+  return `${year}-${month}-${day}`;
+}
+
+export function mountDateField(root, id, { onChange } = {}) {
+  const wrap = dateWrap(root, id);
+  if (!wrap) return;
+  rebuildDateDays(wrap);
+  wrap.querySelectorAll('select').forEach((select) => {
+    select.addEventListener('change', () => {
+      if (select.dataset.datePart !== 'day') rebuildDateDays(wrap);
+      if (typeof onChange === 'function') onChange(readDateField(root, id));
+    });
+  });
+}
 
 /* ---------- Appearance (title + highlight colour) ---------- */
 

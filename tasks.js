@@ -2,9 +2,12 @@
 // Routes handled here: #/tasks (Today)  #/tasks/all
 
 import {
-  load, update, newId, sortedAreas, findGoal, goalsForArea,
+  load, update, newId, sortedAreas, findArea, findGoal, goalsForArea,
 } from './store.js';
-import { icons, esc, openDialog, closeDialog, showSaveError } from './ui.js';
+import {
+  icons, esc, openDialog, closeDialog, showSaveError,
+  dateField, mountDateField, readDateField, setDateField,
+} from './ui.js';
 import { dateKey, shiftDateKey, dueLabel, formatDateKey } from './dates.js';
 import { render } from './app.js';
 
@@ -26,14 +29,22 @@ export function tasksForToday(data, today = dateKey()) {
 
 // One task row: checkbox on the left, text in the middle (tap to edit).
 export function taskRow(task, { today = dateKey(), data, showGoal = true } = {}) {
-  // Done tasks show the plain date; open tasks show Today / Tomorrow / Overdue.
+  // Done tasks show the plain date; open tasks show Today / Tomorrow / an Overdue pill.
   const due = task.due ? (task.done ? formatDateKey(task.due) : dueLabel(task.due, today)) : '';
   const overdue = !task.done && Boolean(task.due) && task.due < today;
   const goal = showGoal && task.goalId && data ? findGoal(data, task.goalId) : null;
+  const area = goal && data ? findArea(data, goal.areaId) : null;
 
   const meta = [];
-  if (due) meta.push(`<span class="${overdue ? 'overdue' : ''}">${esc(due)}</span>`);
-  if (goal) meta.push(`<span>${esc(goal.title)}</span>`);
+  if (overdue) {
+    meta.push('<span class="pill pill-overdue">Overdue</span>');
+    meta.push(`<span>${esc(formatDateKey(task.due))}</span>`);
+  } else if (due) {
+    meta.push(`<span>${esc(due)}</span>`);
+  }
+  if (goal) {
+    meta.push(`<span class="goal-chip"><span aria-hidden="true">${esc(area ? area.icon : '🎯')}</span><span class="goal-chip-title">${esc(goal.title)}</span></span>`);
+  }
 
   return `
     <div class="check-row${task.done ? ' done' : ''}">
@@ -100,8 +111,8 @@ export function openTaskDialog({ taskId = null, defaultDue = '', defaultGoalId =
           <p class="field-error" data-error hidden></p>
         </div>
         <div class="field">
-          <label for="task-due">Due date <span class="optional">(optional)</span></label>
-          <input id="task-due" class="input" type="date" value="${esc(currentDue)}">
+          <span class="field-label">Due date <span class="optional">(optional)</span></span>
+          ${dateField('task-due', currentDue)}
           <div class="quick-row" aria-label="Quick date choices">
             <button type="button" class="quick-chip" data-quick="today">Today</button>
             <button type="button" class="quick-chip" data-quick="tomorrow">Tomorrow</button>
@@ -123,31 +134,31 @@ export function openTaskDialog({ taskId = null, defaultDue = '', defaultGoalId =
   const form = wrap.querySelector('#task-form');
   const titleEl = wrap.querySelector('#task-title');
   const errorEl = wrap.querySelector('[data-error]');
-  const dueInput = wrap.querySelector('#task-due');
   const goalSelect = wrap.querySelector('#task-goal');
 
   wrap.querySelector('[data-act="cancel"]').addEventListener('click', closeDialog);
 
-  // Quick date chips stay in sync with the date field.
+  // Quick date chips stay in sync with the date selects.
   const chips = [...wrap.querySelectorAll('[data-quick]')];
   function syncChips() {
+    const value = readDateField(wrap, 'task-due');
     const tomorrow = shiftDateKey(today, 1);
     chips.forEach((chip) => {
       const q = chip.dataset.quick;
-      const on = (q === 'today' && dueInput.value === today)
-        || (q === 'tomorrow' && dueInput.value === tomorrow)
-        || (q === 'none' && dueInput.value === '');
+      const on = (q === 'today' && value === today)
+        || (q === 'tomorrow' && value === tomorrow)
+        || (q === 'none' && value === '');
       chip.classList.toggle('selected', on);
     });
   }
   chips.forEach((chip) => {
     chip.addEventListener('click', () => {
       const q = chip.dataset.quick;
-      dueInput.value = q === 'today' ? today : q === 'tomorrow' ? shiftDateKey(today, 1) : '';
+      setDateField(wrap, 'task-due', q === 'today' ? today : q === 'tomorrow' ? shiftDateKey(today, 1) : '');
       syncChips();
     });
   });
-  dueInput.addEventListener('change', syncChips);
+  mountDateField(wrap, 'task-due', { onChange: syncChips });
   syncChips();
 
   form.addEventListener('submit', (event) => {
@@ -159,7 +170,7 @@ export function openTaskDialog({ taskId = null, defaultDue = '', defaultGoalId =
       titleEl.focus();
       return;
     }
-    const due = /^\d{4}-\d{2}-\d{2}$/.test(dueInput.value) ? dueInput.value : '';
+    const due = readDateField(wrap, 'task-due');
     const goalId = goalSelect.value || null;
     const fresh = load();
     const goal = goalId && fresh ? findGoal(fresh, goalId) : null;
@@ -229,16 +240,27 @@ function todaySection(data, today) {
   if (tasks.length === 0) {
     return emptyCard('Nothing due today', 'Add a task, or give one a date in the All tab.');
   }
-  const open = tasks.filter((t) => !t.done).length;
-  const done = tasks.length - open;
-  return `
+  const open = tasks.filter((t) => !t.done);
+  const done = tasks.filter((t) => t.done);
+  const overdue = open.filter((t) => t.due && t.due < today)
+    .sort((a, b) => a.due.localeCompare(b.due) || (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  const dueToday = open.filter((t) => t.due === today)
+    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  const groupCard = (title, list, count) => `
     <section class="card">
       <div class="card-head">
-        <h2 class="card-title">Today</h2>
-        <span class="card-count">${open} open${done ? ` · ${done} done` : ''}</span>
+        <h2 class="card-title">${title}</h2>
+        <span class="card-count">${count}</span>
       </div>
-      <div class="list">${tasks.map((task) => taskRow(task, { today, data })).join('')}</div>
+      <div class="list">${list.map((task) => taskRow(task, { today, data })).join('')}</div>
     </section>`;
+  let html = '';
+  if (overdue.length) html += groupCard('Overdue', overdue, `${overdue.length} open`);
+  const todayList = [...dueToday, ...done];
+  if (todayList.length) {
+    html += groupCard('Today', todayList, `${dueToday.length} open${done.length ? ` · ${done.length} done` : ''}`);
+  }
+  return html;
 }
 
 function allSection(data, today) {

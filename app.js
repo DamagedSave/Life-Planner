@@ -124,11 +124,23 @@ function dashboardView(areaId) {
 
     ${habitGrid}
 
-    <div class="stats-grid" aria-label="Your stats">
-      <div class="stat-card"><span class="stat-value">${goals.length}</span><span class="stat-label">Goals</span></div>
-      <div class="stat-card"><span class="stat-value">${average == null ? '—' : `${average}%`}</span><span class="stat-label">Average goal progress</span></div>
-      <div class="stat-card"><span class="stat-value">${doneToday}</span><span class="stat-label">Tasks done today</span></div>
-      <div class="stat-card"><span class="stat-value">${best}</span><span class="stat-label">Best habit streak (days)</span></div>
+    <div class="stats-strip" role="group" aria-label="Your stats">
+      <div class="stat">
+        <span class="stat-value">${goals.length}</span>
+        <span class="stat-label">Goals</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value"><span class="stat-icon">${icons.trend}</span>${average == null ? '—' : `${average}%`}</span>
+        <span class="stat-label">Avg progress</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value">${doneToday}</span>
+        <span class="stat-label">Done today</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value"><span class="stat-icon" aria-hidden="true">🔥</span>${best}</span>
+        <span class="stat-label">Best streak</span>
+      </div>
     </div>`;
 }
 

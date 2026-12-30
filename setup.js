@@ -7,6 +7,7 @@ import {
 } from './store.js';
 import {
   icons, esc, showSaveError, accentSwatches, applyAppearance,
+  dateField, mountDateField, readDateField,
 } from './ui.js';
 import { openAreaDialog } from './goals.js';
 
@@ -183,8 +184,8 @@ function paintStep2(root) {
       </div>
 
       <div class="field">
-        <label for="sg-target">Target date <span class="optional">(optional)</span></label>
-        <input id="sg-target" class="input" type="date">
+        <span class="field-label">Target date <span class="optional">(optional)</span></span>
+        ${dateField('sg-target', '')}
       </div>
 
       <div class="setup-footer">
@@ -196,6 +197,7 @@ function paintStep2(root) {
 
   const titleInput = root.querySelector('#sg-title');
   titleInput.focus();
+  mountDateField(root, 'sg-target');
 
   root.querySelector('#setup-back').addEventListener('click', () => {
     step = 1;
@@ -218,7 +220,7 @@ function paintStep2(root) {
       areaIndex: Number(root.querySelector('#sg-area').value),
       title,
       why: root.querySelector('#sg-why').value.trim(),
-      targetDate: root.querySelector('#sg-target').value || '',
+      targetDate: readDateField(root, 'sg-target'),
     });
   });
 }

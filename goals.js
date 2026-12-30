@@ -7,7 +7,7 @@ import {
 } from './store.js';
 import {
   icons, esc, AREA_EMOJIS, openDialog, closeDialog, confirmDialog,
-  showSaveError, formatDateKey,
+  showSaveError, formatDateKey, dateField, mountDateField, readDateField,
 } from './ui.js';
 import { dateKey } from './dates.js';
 import { taskRow, toggleTask, openTaskDialog } from './tasks.js';
@@ -405,8 +405,8 @@ function goalFormView({ goalId = null, areaId = null }) {
       </div>
 
       <div class="field">
-        <label for="goal-target">Target date <span class="optional">(optional)</span></label>
-        <input id="goal-target" class="input" type="date" value="${esc(goal?.targetDate ?? '')}">
+        <span class="field-label">Target date <span class="optional">(optional)</span></span>
+        ${dateField('goal-target', goal?.targetDate ?? '')}
       </div>
 
       <button type="submit" class="btn btn-primary btn-block">${editing ? 'Save changes' : 'Add goal'}</button>
@@ -418,6 +418,7 @@ function mountGoalForm(root, { goalId = null, areaId = null } = {}) {
   const form = root.querySelector('#goal-form');
   const metricFields = root.querySelector('#goal-metric-fields');
   const metricError = root.querySelector('[data-metric-error]');
+  mountDateField(root, 'goal-target');
   let mode = root.querySelector('.day-chip[data-mode].selected')?.dataset.mode ?? 'milestones';
 
   root.querySelectorAll('.day-chip[data-mode]').forEach((btn) => {
@@ -448,7 +449,7 @@ function mountGoalForm(root, { goalId = null, areaId = null } = {}) {
 
     const chosenAreaId = root.querySelector('#goal-area').value || areaId || '';
     const why = root.querySelector('#goal-why').value.trim();
-    const targetDate = root.querySelector('#goal-target').value || '';
+    const targetDate = readDateField(root, 'goal-target');
 
     let metric = null;
     if (mode === 'number') {
@@ -574,13 +575,15 @@ function goalView(goalId) {
       </div>
     </div>
 
-    ${area ? `<a class="chip chip-link" href="#/area/${esc(area.id)}">${esc(area.icon)} ${esc(area.name)}</a>` : ''}
-
     <h1 class="goal-title">${esc(goal.title)}</h1>
 
-    ${target ? `<p class="goal-target">Target date: <strong>${esc(target)}</strong></p>` : ''}
+    ${(area || target) ? `
+    <div class="goal-chips">
+      ${area ? `<a class="chip chip-link" href="#/area/${esc(area.id)}">${esc(area.icon)} ${esc(area.name)}</a>` : ''}
+      ${target ? `<span class="date-chip">${icons.calendar} ${esc(target)}</span>` : ''}
+    </div>` : ''}
 
-    <section class="card" aria-label="Goal progress">
+    <section class="card goal-progress-card" aria-label="Goal progress">
       <div class="goal-progress">
         <div class="goal-progress-top">
           <span class="goal-pct">${pct}%${complete ? '<span class="badge-done">Complete</span>' : ''}</span>
@@ -646,7 +649,7 @@ function goalView(goalId) {
       <div class="card-head">
         <h2 class="card-title">Notes</h2>
       </div>
-      <textarea id="goal-notes" class="input notes-area" rows="5" placeholder="Anything to remember about this goal…" aria-label="Goal notes">${esc(goal.notes ?? '')}</textarea>
+      <textarea id="goal-notes" class="input notes-area" rows="5" placeholder="Write a note about this goal…" aria-label="Goal notes">${esc(goal.notes ?? '')}</textarea>
       <p class="saved-note" id="notes-status" aria-live="polite"></p>
     </section>`;
 }
