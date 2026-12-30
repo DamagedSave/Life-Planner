@@ -117,7 +117,7 @@ function habitCard(habit, data, today) {
     : '<span class="habit-rest">Rest day</span>';
 
   return `
-    <section class="card habit-card">
+    <section class="card habit-card" data-habit-card="${esc(habit.id)}">
       <div class="habit-top">
         <button type="button" class="habit-open" data-habit-edit="${esc(habit.id)}">
           <h2 class="habit-name">${esc(habit.name)}</h2>
@@ -136,7 +136,7 @@ function habitCard(habit, data, today) {
 
 /* ---------- This month grid ---------- */
 
-function monthGrid(habits, data, year, month, today) {
+export function monthGrid(habits, data, year, month, today) {
   const totalDays = new Date(year, month + 1, 0).getDate();
   const dayKeys = Array.from({ length: totalDays }, (_, i) => dateKey(new Date(year, month, i + 1)));
 
@@ -182,6 +182,99 @@ function monthGrid(habits, data, year, month, today) {
     </section>`;
 }
 
+// Habits in the order shown today: 1) scheduled today, not done, 2) scheduled
+// today, done, 3) rest day. The saved order stays inside each group.
+export function habitsForToday(habits, data, today) {
+  const weekday = weekdayOfKey(today);
+  return habits
+    .map((habit, index) => {
+      const scheduled = (habit.days ?? []).includes(weekday);
+      const done = scheduled && habitDoneSet(data, habit.id).has(today);
+      const group = !scheduled ? 2 : done ? 1 : 0;
+      return { habit, index, group };
+    })
+    .sort((a, b) => a.group - b.group || a.index - b.index)
+    .map((entry) => entry.habit);
+}
+
+// The month grid keeps its place across redraws: saved before a tick, put back after.
+let savedGridScroll = null;
+
+export function rememberMonthGridScroll(root) {
+  const wrap = root.querySelector('.habit-grid-wrap');
+  if (wrap) savedGridScroll = wrap.scrollLeft;
+}
+
+// Open the grid with today at the right edge (8 px in), unless a saved spot exists.
+export function applyMonthGridScroll(root) {
+  const wrap = root.querySelector('.habit-grid-wrap');
+  if (!wrap) return;
+  if (savedGridScroll != null) {
+    wrap.scrollLeft = savedGridScroll;
+    savedGridScroll = null;
+    return;
+  }
+  const todayCell = wrap.querySelector('th.day-num.is-today');
+  if (!todayCell) return;
+  const wrapRect = wrap.getBoundingClientRect();
+  const cellRect = todayCell.getBoundingClientRect();
+  const rightInContent = cellRect.right - wrapRect.left + wrap.scrollLeft;
+  const max = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+  wrap.scrollLeft = Math.min(max, Math.max(0, rightInContent - wrap.clientWidth + 8));
+}
+
+function cardPositions(root) {
+  const map = new Map();
+  root.querySelectorAll('.habit-list [data-habit-card]').forEach((card) => {
+    map.set(card.dataset.habitCard, card.getBoundingClientRect());
+  });
+  return map;
+}
+
+// Stretch goal: the ticked card glows, then glides to its new place in the list.
+function playHabitMoves(root, before, tickedId) {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const rgb = getComputedStyle(document.documentElement).getPropertyValue('--accent-rgb').trim() || '255, 122, 26';
+  root.querySelectorAll('.habit-list [data-habit-card]').forEach((card) => {
+    const prev = before.get(card.dataset.habitCard);
+    if (!prev) return;
+    const next = card.getBoundingClientRect();
+    const dy = prev.top - next.top;
+    const moved = Math.abs(dy) > 1;
+    const glow = card.dataset.habitCard === tickedId;
+    if (!moved && !glow) return;
+    const clear = { boxShadow: '0 0 0 0 rgba(0, 0, 0, 0)' };
+    const bright = { boxShadow: `0 0 0 2px rgb(${rgb}), 0 0 26px rgba(${rgb}, .6)` };
+    let frames;
+    if (moved && glow) {
+      frames = [
+        { transform: `translateY(${dy}px)`, ...clear, offset: 0 },
+        { transform: `translateY(${dy}px)`, ...bright, offset: 0.35 },
+        { transform: 'translateY(0)', ...bright, offset: 0.75 },
+        { transform: 'translateY(0)', ...clear, offset: 1 },
+      ];
+    } else if (moved) {
+      frames = [
+        { transform: `translateY(${dy}px)`, offset: 0 },
+        { transform: 'translateY(0)', offset: 1 },
+      ];
+    } else {
+      frames = [
+        { ...clear, offset: 0 },
+        { ...bright, offset: 0.4 },
+        { ...clear, offset: 1 },
+      ];
+    }
+    if (moved) card.style.zIndex = '2';
+    const duration = moved ? 650 : 520;
+    const anim = card.animate(frames, { duration, easing: 'ease-in-out' });
+    const tidy = () => { card.style.zIndex = ''; };
+    anim.addEventListener('finish', tidy);
+    anim.addEventListener('cancel', tidy);
+    setTimeout(tidy, duration + 60);
+  });
+}
+
 /* ---------- Screen: #/habits ---------- */
 
 export function habitsView() {
@@ -214,11 +307,18 @@ export function habitsView() {
     <h1 class="screen-title">Habits</h1>
     <p class="screen-sub">Small daily wins that add up.</p>
     ${addButton}
-    <div class="habit-list">${habits.map((habit) => habitCard(habit, data, today)).join('')}</div>
-    ${monthGrid(habits, data, year, month, today)}`;
+    ${monthGrid(habits, data, year, month, today)}
+    <div class="habit-list">${habitsForToday(habits, data, today).map((habit) => habitCard(habit, data, today)).join('')}</div>`;
 }
 
 export function mountHabits(root) {
+  applyMonthGridScroll(root);
+  const redraw = (tickedId) => {
+    rememberMonthGridScroll(root);
+    const before = cardPositions(root);
+    render({ keepScroll: true });
+    playHabitMoves(root, before, tickedId);
+  };
   root.onclick = (event) => {
     if (event.target.closest('#add-habit-btn')) {
       openHabitDialog();
@@ -227,25 +327,30 @@ export function mountHabits(root) {
 
     const todayBtn = event.target.closest('[data-habit-today]');
     if (todayBtn) {
-      if (stepHabitToday(todayBtn.dataset.habitToday)) render({ keepScroll: true });
+      const id = todayBtn.dataset.habitToday;
+      if (stepHabitToday(id)) redraw(id);
       return;
     }
 
     const pip = event.target.closest('[data-habit-pip]');
     if (pip) {
-      if (setCountPip(pip.dataset.habitPip, Number(pip.dataset.pip))) render({ keepScroll: true });
+      const id = pip.dataset.habitPip;
+      if (setCountPip(id, Number(pip.dataset.pip))) redraw(id);
       return;
     }
 
     const part = event.target.closest('[data-habit-part]');
     if (part) {
-      if (togglePart(part.dataset.habitPart, part.dataset.part)) render({ keepScroll: true });
+      const id = part.dataset.habitPart;
+      if (togglePart(id, part.dataset.part)) redraw(id);
       return;
     }
 
     const cell = event.target.closest('[data-habit-cell]');
     if (cell) {
-      if (toggleHabitDay(cell.dataset.habitCell, cell.dataset.date)) render({ keepScroll: true });
+      const id = cell.dataset.habitCell;
+      const key = cell.dataset.date;
+      if (toggleHabitDay(id, key)) redraw(key === dateKey() ? id : null);
       return;
     }
 
@@ -337,7 +442,7 @@ function togglePart(habitId, partId) {
 }
 
 // Tap a grid cell: done <-> not done (a partial day becomes done).
-function toggleHabitDay(habitId, key) {
+export function toggleHabitDay(habitId, key) {
   const data = load();
   const habit = data && data.habits.find((h) => h.id === habitId);
   if (!habit) return false;

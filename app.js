@@ -19,7 +19,9 @@ import { renderWheel } from './wheel.js';
 import { openAddArea, areaView, mountArea, goalRouteView, mountGoalRoute } from './goals.js';
 import { setupView, mountSetup } from './setup.js';
 import { tasksView, mountTasks, tasksForToday, taskRow, toggleTask, openTaskDialog } from './tasks.js';
-import { habitsView, mountHabits } from './habits.js';
+import {
+  habitsView, mountHabits, monthGrid, toggleHabitDay, applyMonthGridScroll, rememberMonthGridScroll,
+} from './habits.js';
 import { notesView, mountNotes, noteEditorView, mountNoteEditor } from './notes.js';
 import { settingsView, mountSettings } from './settings.js';
 import { captureWheel, playWheelTransition } from './wheel-anim.js';
@@ -100,6 +102,10 @@ function dashboardView(areaId) {
     (max, habit) => Math.max(max, bestStreak(habit, habitDoneSet(data, habit.id), today)),
     0
   );
+  const now = new Date();
+  const habitGrid = !focus && data.habits.length
+    ? monthGrid(data.habits, data, now.getFullYear(), now.getMonth(), today)
+    : '';
 
   return `
     <h1 class="screen-title">Dashboard</h1>
@@ -117,6 +123,8 @@ function dashboardView(areaId) {
       ${todayBody}
       <button type="button" class="btn btn-ghost btn-block mt-12" id="dash-add-task-btn">${icons.plus} Add task</button>
     </section>
+
+    ${habitGrid}
 
     <div class="stats-grid" aria-label="Your stats">
       <div class="stat-card"><span class="stat-value">${goals.length}</span><span class="stat-label">Goals</span></div>
@@ -141,9 +149,16 @@ function mountDashboard(root) {
       if (toggleTask(toggle.dataset.taskToggle)) render({ keepScroll: true });
       return;
     }
+    const habitCell = event.target.closest('[data-habit-cell]');
+    if (habitCell) {
+      rememberMonthGridScroll(root);
+      if (toggleHabitDay(habitCell.dataset.habitCell, habitCell.dataset.date)) render({ keepScroll: true });
+      return;
+    }
     const edit = event.target.closest('[data-task-edit]');
     if (edit) openTaskDialog({ taskId: edit.dataset.taskEdit });
   };
+  applyMonthGridScroll(root);
 }
 
 /* ---------- Route table ---------- */
