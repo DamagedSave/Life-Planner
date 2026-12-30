@@ -100,10 +100,10 @@ export function notesView() {
     : '';
 
   return `
-    <h1 class="screen-title">Notes</h1>
-    <p class="screen-sub">Ideas, journal entries and plans.</p>
-
-    <button type="button" class="btn btn-primary btn-block" id="new-note-btn">${icons.plus} New note</button>
+    <div class="screen-head">
+      <h1 class="screen-title">Notes</h1>
+      <button type="button" class="btn btn-primary btn-compact" id="new-note-btn">${icons.plus} New note</button>
+    </div>
     ${searchBox}
     <div id="notes-results" class="notes-results">${notesListHtml(data, searchQuery)}</div>`;
 }

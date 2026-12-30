@@ -77,14 +77,14 @@ function dashboardView(areaId) {
   const areaCount = data.areas.length;
 
   const addArea = areaCount < MAX_AREAS
-    ? `<button type="button" class="btn btn-ghost btn-block" id="add-area-btn">${icons.plus} Add area</button>`
+    ? `<button type="button" class="btn btn-ghost btn-compact" id="add-area-btn">${icons.plus} Add area</button>`
     : `<p class="wheel-max">${MAX_AREAS} areas is the maximum. Delete one to add another.</p>`;
 
   // Under the wheel: the root view offers "Add area"; the focus view offers "Add goal" and the area page.
   const wheelActions = focus
     ? `<div class="wheel-actions">
-        <a class="btn btn-primary btn-block" href="#/goal/new/${esc(focus.id)}">${icons.plus} Add goal</a>
-        <a class="btn btn-ghost btn-block" href="#/area/${esc(focus.id)}">${icons.edit} Area details</a>
+        <a class="btn btn-primary btn-compact" href="#/goal/new/${esc(focus.id)}">${icons.plus} Add goal</a>
+        <a class="btn btn-ghost btn-compact" href="#/area/${esc(focus.id)}">${icons.edit} Area details</a>
       </div>`
     : `<div class="wheel-actions">${addArea}</div>`;
 
@@ -108,8 +108,6 @@ function dashboardView(areaId) {
     : '';
 
   return `
-    <h1 class="screen-title">Dashboard</h1>
-
     <section class="card card-glow hero" aria-label="${focus ? `${esc(focus.name)} goals` : 'Goal hub'}">
       ${renderWheel(data, focus ? focus.id : null)}
       ${wheelActions}

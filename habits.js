@@ -8,7 +8,7 @@ import {
 import {
   icons, esc, openDialog, closeDialog, confirmDialog, showSaveError,
 } from './ui.js';
-import { dateKey, shiftDateKey, weekdayOfKey } from './dates.js';
+import { dateKey, weekdayOfKey } from './dates.js';
 import { render } from './app.js';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -30,35 +30,6 @@ function dayWord(n) {
 }
 
 /* ---------- Habit cards ---------- */
-
-function sevenDots(habit, data, today) {
-  const done = habitDoneSet(data, habit.id);
-  const days = habit.days ?? [];
-  let html = '';
-  for (let i = 6; i >= 0; i -= 1) {
-    const key = shiftDateKey(today, -i);
-    const scheduled = days.includes(weekdayOfKey(key));
-    let cls = 'dot off';
-    let state = 'not scheduled';
-    if (scheduled) {
-      if (done.has(key)) {
-        cls = 'dot done';
-        state = 'done';
-      } else {
-        const prog = habitProgress(data, habit, key, done);
-        if (prog.count > 0) {
-          cls = key === today ? 'dot partial dot-today' : 'dot partial';
-          state = `${prog.count} of ${prog.need} done`;
-        } else {
-          cls = key === today ? 'dot miss dot-today' : 'dot miss';
-          state = 'not done';
-        }
-      }
-    }
-    html += `<span class="${cls}" title="${key}: ${state}"></span>`;
-  }
-  return html;
-}
 
 // Today's count pips (count habit) or named part chips (parts habit). Empty for plain habits and rest days.
 function habitExtra(habit, data, today, scheduledToday, done) {
@@ -129,7 +100,6 @@ function habitCard(habit, data, today) {
       <div class="habit-streaks">
         <span class="streak">🔥 ${dayWord(current)}</span>
         <span class="streak-dim">Best: ${dayWord(best)}</span>
-        <span class="habit-dots" aria-hidden="true">${sevenDots(habit, data, today)}</span>
       </div>
     </section>`;
 }
@@ -289,13 +259,12 @@ export function habitsView() {
   const month = now.getMonth();
   const habits = data.habits;
 
-  const addButton = `<button type="button" class="btn btn-primary btn-block" id="add-habit-btn">${icons.plus} New habit</button>`;
+  const addButton = `<button type="button" class="btn btn-primary btn-compact" id="add-habit-btn">${icons.plus} New habit</button>`;
+  const head = `<div class="screen-head"><h1 class="screen-title">Habits</h1>${addButton}</div>`;
 
   if (habits.length === 0) {
     return `
-      <h1 class="screen-title">Habits</h1>
-      <p class="screen-sub">Small daily wins that add up.</p>
-      ${addButton}
+      ${head}
       <section class="card empty-card">
         <span class="placeholder-icon">${icons.habits}</span>
         <h2 class="card-title">No habits yet</h2>
@@ -304,9 +273,7 @@ export function habitsView() {
   }
 
   return `
-    <h1 class="screen-title">Habits</h1>
-    <p class="screen-sub">Small daily wins that add up.</p>
-    ${addButton}
+    ${head}
     ${monthGrid(habits, data, year, month, today)}
     <div class="habit-list">${habitsForToday(habits, data, today).map((habit) => habitCard(habit, data, today)).join('')}</div>`;
 }

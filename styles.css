@@ -178,6 +178,16 @@ main {
   color: var(--text-dim);
 }
 
+.screen-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.screen-head .screen-title { margin: 0; }
+
 /* Row with a back button on the left and actions on the right */
 .topbar {
   display: flex;
@@ -196,17 +206,20 @@ main {
 /* ---------- Cards ---------- */
 
 .card {
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: linear-gradient(180deg, #17171B 0%, #121215 100%);
+  border: 1px solid rgba(255, 255, 255, .07);
   border-radius: var(--radius);
   padding: 18px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 10px 24px -18px rgba(0, 0, 0, .9);
 }
 
 .card-glow {
   position: relative;
   overflow: hidden;
+  border-color: rgba(var(--accent-rgb), .26);
   background:
-    radial-gradient(110% 80% at 50% 0%, rgba(var(--accent-rgb), .20) 0%, rgba(19, 19, 22, .96) 58%, var(--card) 100%);
+    radial-gradient(120% 90% at 50% 0%, rgba(var(--accent-rgb), .22) 0%, rgba(22, 21, 24, .96) 60%, #121215 100%);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 18px 40px -20px rgba(0, 0, 0, .9), 0 0 0 1px rgba(var(--accent-rgb), .06);
 }
 
 .card-title {
@@ -273,6 +286,19 @@ main {
 
 .btn svg { width: 20px; height: 20px; }
 .btn-block { display: flex; width: 100%; }
+
+.btn-compact {
+  flex-shrink: 0;
+  min-height: 38px;
+  padding: 0 13px;
+  gap: 6px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.btn-compact svg { width: 16px; height: 16px; }
+.btn-primary.btn-compact { box-shadow: 0 0 12px rgba(var(--accent-rgb), .25); }
 
 .btn-primary {
   background: var(--accent);
@@ -628,7 +654,13 @@ select.input {
 
 .wheel-empty .card-text { margin-top: 4px; }
 
-.wheel-actions { margin-top: 10px; }
+.wheel-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.wheel-actions .btn { flex: 1; }
 
 .wheel-max {
   margin: 0;
@@ -763,6 +795,17 @@ select.input {
   color: var(--text-dim);
 }
 
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 6px 2px -6px;
+}
+
+.section-head .section-label { margin: 0; }
+.area-add-goal { align-self: flex-start; }
+
 .goal-list {
   display: flex;
   flex-direction: column;
@@ -774,12 +817,12 @@ select.input {
   flex-direction: column;
   gap: 10px;
   padding: 16px;
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 255, 255, .06);
   border-radius: 18px;
-  background: var(--card);
+  background: #121215;
 }
 
-.goal-card:active { border-color: var(--accent); }
+.goal-card:active { border-color: var(--accent); background: #151519; }
 
 .goal-card-top {
   display: flex;
@@ -984,6 +1027,13 @@ select.input {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* Inside the column layout, flex: 1 would collapse the track to 0 px. */
+.goal-progress .progress-track {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 8px;
 }
 
 .goal-progress-top {
@@ -1359,30 +1409,6 @@ select.input {
 .streak { font-weight: 700; }
 .streak-dim { color: var(--text-dim); }
 
-.habit-dots {
-  display: flex;
-  gap: 6px;
-  margin-left: auto;
-}
-
-.dot {
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid #34343C;
-  border-radius: 50%;
-  background: var(--card-2);
-}
-
-.dot.done {
-  border-color: var(--accent);
-  background: var(--accent);
-  box-shadow: 0 0 6px rgba(var(--accent-rgb), .5);
-}
-
-.dot.miss { border-color: #4A4A55; }
-.dot.off { opacity: .3; }
-.dot-today { border-color: var(--accent); }
-
 .habit-grid-wrap {
   margin: 10px -8px -4px;
   overflow-x: auto;
@@ -1417,17 +1443,18 @@ select.input {
   position: sticky;
   left: 0;
   z-index: 2;
-  min-width: 104px;
-  max-width: 104px;
-  padding: 0 8px;
+  min-width: 128px;
+  max-width: 128px;
+  padding: 4px 8px;
   background: var(--card);
   font-size: 12.5px;
   font-weight: 600;
+  line-height: 1.2;
   color: var(--text);
   text-align: left;
+  vertical-align: middle;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .hcell {
@@ -1438,16 +1465,15 @@ select.input {
   height: 24px;
   margin: 2px auto;
   padding: 0;
-  border: 1px solid #34343C;
+  border: 1px solid #32323A;
   border-radius: 7px;
-  background: var(--card-2);
+  background: #17171B;
   cursor: pointer;
 }
 
 .hcell.done {
   border-color: var(--accent);
   background: var(--accent);
-  box-shadow: 0 0 8px rgba(var(--accent-rgb), .35);
 }
 
 .hcell.today {
@@ -1455,10 +1481,16 @@ select.input {
   outline-offset: 1px;
 }
 
-.hcell.off,
-.hcell.future {
+/* Rest days vanish; future days stay as a faint ghost block. */
+.hcell.off {
   border-color: transparent;
-  background: rgba(27, 27, 32, .45);
+  background: transparent;
+  cursor: default;
+}
+
+.hcell.future {
+  border-color: rgba(255, 255, 255, .04);
+  background: rgba(255, 255, 255, .025);
   cursor: default;
 }
 
@@ -1496,9 +1528,9 @@ select.input {
 
 .stat-card {
   padding: 14px 16px;
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 255, 255, .06);
   border-radius: 18px;
-  background: var(--card);
+  background: rgba(255, 255, 255, .025);
 }
 
 .stat-value {
@@ -1559,12 +1591,12 @@ select.input {
   flex-direction: column;
   gap: 6px;
   padding: 14px 16px;
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 255, 255, .06);
   border-radius: 18px;
-  background: var(--card);
+  background: #121215;
 }
 
-.note-card:active { border-color: var(--accent); }
+.note-card:active { border-color: var(--accent); background: #151519; }
 
 .note-card-top {
   display: flex;
@@ -1761,14 +1793,9 @@ select.input {
 
 .goal-metric-line strong { color: var(--text); }
 
-.dot.partial {
-  border-color: var(--accent);
-  background: rgba(var(--accent-rgb), .28);
-}
-
 .hcell.partial {
-  border-color: var(--accent);
-  background: rgba(var(--accent-rgb), .32);
+  border-color: rgba(var(--accent-rgb), .8);
+  background: rgba(var(--accent-rgb), .34);
 }
 
 .habit-pips {
@@ -1785,9 +1812,9 @@ select.input {
 }
 
 .habit-pip {
-  width: 28px;
-  height: 28px;
-  padding: 4px;
+  width: 30px;
+  height: 30px;
+  padding: 6px;
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -1799,15 +1826,14 @@ select.input {
   width: 100%;
   height: 100%;
   box-sizing: border-box;
-  border: 1.5px solid #3A3A44;
+  border: 1.5px solid #34343C;
   border-radius: 50%;
-  background: var(--card-2);
+  background: rgba(27, 27, 32, .8);
 }
 
 .habit-pip.on::before {
   border-color: var(--accent);
   background: var(--accent);
-  box-shadow: 0 0 6px rgba(var(--accent-rgb), .5);
 }
 
 .habit-parts {

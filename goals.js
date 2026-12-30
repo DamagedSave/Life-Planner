@@ -200,11 +200,14 @@ export function areaView(areaId) {
       </div>
     </div>
 
-    <a class="btn btn-primary btn-block" href="#/goal/new/${esc(area.id)}">${icons.plus} Add goal</a>
-
     ${goals.length
-      ? `<h2 class="section-label">Goals</h2><div class="goal-list">${goalRows}</div>`
+      ? `<div class="section-head">
+          <h2 class="section-label">Goals</h2>
+          <a class="btn btn-primary btn-compact" href="#/goal/new/${esc(area.id)}">${icons.plus} Add goal</a>
+        </div>
+        <div class="goal-list">${goalRows}</div>`
       : `
+        <a class="btn btn-primary btn-compact area-add-goal" href="#/goal/new/${esc(area.id)}">${icons.plus} Add goal</a>
         <section class="card empty-card">
           <span class="placeholder-icon">${icons.target}</span>
           <h2 class="card-title">Add your first goal</h2>

@@ -294,15 +294,15 @@ export function tasksView(filter) {
   const body = mode === 'today' ? todaySection(data, today) : allSection(data, today);
 
   return `
-    <h1 class="screen-title">Tasks</h1>
-    <p class="screen-sub">What to do today and what comes next.</p>
+    <div class="screen-head">
+      <h1 class="screen-title">Tasks</h1>
+      <button type="button" class="btn btn-primary btn-compact" id="add-task-btn">${icons.plus} Add task</button>
+    </div>
 
     <div class="seg" role="tablist" aria-label="Task views">
       <a href="#/tasks" role="tab" aria-selected="${mode === 'today'}" class="${mode === 'today' ? 'active' : ''}">Today</a>
       <a href="#/tasks/all" role="tab" aria-selected="${mode === 'all'}" class="${mode === 'all' ? 'active' : ''}">All</a>
     </div>
-
-    <button type="button" class="btn btn-primary btn-block" id="add-task-btn">${icons.plus} Add task</button>
 
     ${body}`;
 }

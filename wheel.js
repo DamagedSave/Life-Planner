@@ -26,6 +26,39 @@ function truncate(text, max = 12) {
   return clean.length > max ? clean.slice(0, max - 1).trimEnd() + '…' : clean;
 }
 
+// Breaks a label into up to two short lines, with an ellipsis if it still does not fit.
+function wrapLabel(text, maxChars = 14, maxLines = 2) {
+  const words = String(text ?? '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const lines = [];
+  let rest = words;
+  let truncated = false;
+  while (rest.length && lines.length < maxLines) {
+    let line = rest.shift();
+    if (line.length > maxChars) {
+      line = line.slice(0, maxChars - 1).trimEnd() + '…';
+      rest = [];
+    }
+    while (rest.length && (line + ' ' + rest[0]).length <= maxChars) line += ' ' + rest.shift();
+    lines.push(line);
+  }
+  if (rest.length) truncated = true;
+  if (truncated && lines.length) {
+    const last = lines[lines.length - 1];
+    lines[lines.length - 1] = last.length > maxChars - 1
+      ? last.slice(0, maxChars - 1).trimEnd() + '…'
+      : last + '…';
+  }
+  return lines;
+}
+
+// One or two centred lines under a wheel node.
+function nodeLabel(lines, x, y, extraClass = '') {
+  if (!lines.length) return '';
+  const [first, ...more] = lines;
+  const rest = more.map((line) => `<tspan x="${x}" dy="13">${esc(line)}</tspan>`).join('');
+  return `<text class="wheel-node-label${extraClass}" x="${x}" y="${y}" text-anchor="middle"><tspan x="${x}" dy="0">${esc(first)}</tspan>${rest}</text>`;
+}
+
 const DEFS = `
   <defs>
     <radialGradient id="wheelCentreFill" cx="35%" cy="30%" r="85%">
@@ -109,7 +142,7 @@ function ring(x, y, pct) {
 function goalAngles(count) {
   if (count <= 0) return [];
   if (count === 1) return [-90];
-  const spread = count === 2 ? 100 : count === 3 ? 160 : Math.min(220, 70 * (count - 1));
+  const spread = count === 2 ? 170 : count === 3 ? 160 : Math.min(220, 70 * (count - 1));
   const out = [];
   for (let i = 0; i < count; i += 1) {
     out.push(-90 - spread / 2 + (spread / (count - 1)) * i);
@@ -195,6 +228,7 @@ function focusWheel(data, area, appearance) {
     const metric = goalMetric(goal);
     const pct = goalProgress(goal);
     const hasProgress = Boolean(metric) || milestones.length > 0;
+    const goalIcon = metric ? '📈' : '🎯';
     const aria = metric
       ? `${goal.title}, ${formatMetric(metric.current, metric.unit)} of ${formatMetric(metric.target, metric.unit)}, ${pct}% done`
       : milestones.length ? `${goal.title}, ${pct}% done` : `${goal.title}, no milestones yet`;
@@ -204,8 +238,8 @@ function focusWheel(data, area, appearance) {
         <circle class="wheel-hit" cx="${nx}" cy="${ny}" r="46" />
         ${hasProgress ? ring(nx, ny, pct) : ''}
         <circle class="wheel-node-bg" cx="${nx}" cy="${ny}" r="${NODE_R}" />
-        <text class="wheel-node-emoji" x="${nx}" y="${ny}" text-anchor="middle" dominant-baseline="central">🎯</text>
-        <text class="wheel-node-label" x="${nx}" y="${(y + RING_R + 15).toFixed(1)}" text-anchor="middle">${esc(truncate(goal.title))}</text>
+        <text class="wheel-node-emoji" x="${nx}" y="${ny}" text-anchor="middle" dominant-baseline="central">${goalIcon}</text>
+        ${nodeLabel(wrapLabel(goal.title), nx, (y + RING_R + 15).toFixed(1))}
       </a>`);
   });
 
