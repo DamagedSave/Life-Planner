@@ -531,6 +531,15 @@ select.input {
   stroke-linecap: round;
 }
 
+/* One faint fading line per goal, out from each area hub (indicator only) */
+.wheel-goal-rays { pointer-events: none; }
+
+.wheel-goal-ray {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
 .wheel-centre-bg {
   filter: drop-shadow(0 0 14px rgba(var(--accent-rgb), .55));
 }
