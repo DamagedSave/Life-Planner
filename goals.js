@@ -208,7 +208,7 @@ export function areaView(areaId) {
         <section class="card empty-card">
           <span class="placeholder-icon">${icons.target}</span>
           <h2 class="card-title">Add your first goal</h2>
-          <p class="card-text">You can break it into milestones in Phase 3 and watch the progress ring fill up.</p>
+          <p class="card-text">Break it into milestones or track a number, then watch your progress fill up.</p>
         </section>`}`;
 }
 

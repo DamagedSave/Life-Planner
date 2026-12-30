@@ -1,4 +1,4 @@
-// ui.js — shared parts used by every screen: icons, helpers, dialogs, placeholder cards,
+// ui.js — shared parts used by every screen: icons, helpers, dialogs,
 // and the appearance (title + highlight colour) helpers.
 
 import { ACCENTS } from './store.js';
@@ -96,19 +96,6 @@ export function accentSwatches(selectedId) {
 export function pageTitle(title, pageName) {
   if (!pageName || pageName === 'dashboard') return title;
   return `${pageName[0].toUpperCase()}${pageName.slice(1)} · ${title}`;
-}
-
-// A card that says what will live on this screen and in which phase.
-export function placeholderCard({ icon, title, text, phase }) {
-  return `
-    <section class="card">
-      <div class="placeholder-head">
-        <span class="placeholder-icon">${icons[icon] ?? ''}</span>
-        <span class="chip">${esc(phase)}</span>
-      </div>
-      <h2 class="card-title">${esc(title)}</h2>
-      <p class="card-text">${esc(text)}</p>
-    </section>`;
 }
 
 /* ---------- Dialogs ---------- */

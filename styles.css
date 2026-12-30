@@ -867,15 +867,7 @@ select.input {
 
 .empty-card .card-text { margin: 0; }
 
-/* ---------- Placeholder cards ---------- */
-
-.placeholder-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 14px;
-}
+/* ---------- Empty cards ---------- */
 
 .placeholder-icon {
   display: inline-flex;

@@ -3,7 +3,7 @@
 
 import {
   load, save, clear, update, emptyData, validatePlanner, getAppearance, setAppearance,
-  STORAGE_KEY, SCHEMA_VERSION, APP_VERSION, APP_PHASE, DEFAULT_TITLE,
+  APP_VERSION, DEFAULT_TITLE,
 } from './store.js';
 import {
   icons, esc, openDialog, closeDialog, confirmDialog, showSaveError, accentSwatches, applyAppearance,
@@ -52,9 +52,7 @@ export function settingsView() {
       <h2 class="card-title">Data on this device</h2>
       <p class="card-text">${esc(data ? dataSummary(data) : 'No saved data yet.')}</p>
       <dl class="meta-list">
-        <div><dt>Storage key</dt><dd>${esc(STORAGE_KEY)}</dd></div>
-        <div><dt>Schema version</dt><dd>${esc(SCHEMA_VERSION)}</dd></div>
-        <div><dt>App version</dt><dd>${esc(APP_VERSION)} · Phase ${esc(APP_PHASE)}</dd></div>
+        <div><dt>App version</dt><dd>${esc(APP_VERSION)}</dd></div>
       </dl>
     </section>
 
