@@ -12,9 +12,10 @@
 
 import {
   load, hasData, getAppearance, findArea, MAX_AREAS, goalProgress, bestStreak, habitDoneSet,
+  foodDayStatus, weekRangeText,
 } from './store.js';
 import { icons, esc, todayLabel, applyAppearance, pageTitle } from './ui.js';
-import { dateKey } from './dates.js';
+import { dateKey, shiftDateKey, weekdayOfKey } from './dates.js';
 import { renderWheel } from './wheel.js';
 import { openAddArea, areaView, mountArea, goalRouteView, mountGoalRoute } from './goals.js';
 import { setupView, mountSetup } from './setup.js';
@@ -22,7 +23,7 @@ import { tasksView, mountTasks, tasksForToday, taskRow, toggleTask, openTaskDial
 import {
   habitsView, mountHabits, monthGrid, toggleHabitDay, applyMonthGridScroll, rememberMonthGridScroll,
 } from './habits.js';
-import { notesView, mountNotes, noteEditorView, mountNoteEditor } from './notes.js';
+import { notesView, mountNotes, noteEditorView, mountNoteEditor, openWeeklyReview } from './notes.js';
 import { foodView, mountFood } from './food.js';
 import { settingsView, mountSettings } from './settings.js';
 import { captureWheel, playWheelTransition } from './wheel-anim.js';
@@ -67,6 +68,42 @@ function buildShell() {
 }
 
 /* ---------- Dashboard ---------- */
+
+function fmtDash(value) {
+  return Number(value).toLocaleString('en-GB');
+}
+
+// Slim row on the main dashboard: today's calories, tap to open the Food tab.
+function foodTodayRow(data, today) {
+  const status = foodDayStatus(data, today);
+  const over = status.over > 0;
+  const pct = Math.min(100, Math.round((status.used / status.target) * 100));
+  const side = over ? `${fmtDash(status.over)} over` : `${fmtDash(status.left)} left`;
+  const aria = `Calories today: ${fmtDash(status.used)} of ${fmtDash(status.target)} kcal, ${side}. Open Food.`;
+  return `
+    <a class="card dash-food" href="#/food" aria-label="${esc(aria)}">
+      <span class="dash-food-info">
+        <span class="dash-food-label">Calories today</span>
+        <span class="dash-food-numbers"><strong class="${over ? 'over' : ''}">${fmtDash(status.used)}</strong> of ${fmtDash(status.target)} kcal</span>
+      </span>
+      <span class="dash-food-side${over ? ' over' : ''}">${side}</span>
+      <span class="dash-food-bar" aria-hidden="true"><span class="dash-food-fill${over ? ' over' : ''}" style="width:${pct}%"></span></span>
+    </a>`;
+}
+
+// Sunday card on the main dashboard: opens the weekly review note.
+function reviewDayCard(today) {
+  const label = weekRangeText(shiftDateKey(today, -6), today);
+  return `
+    <section class="card dash-review" aria-label="Weekly review">
+      <div class="card-head">
+        <h2 class="card-title">Week in review</h2>
+        <span class="card-count">Sunday</span>
+      </div>
+      <p class="card-text">Look back at your last 7 days of tasks, habits and food.</p>
+      <button type="button" class="btn btn-ghost btn-block dash-review-btn" id="dash-review-btn">${icons.calendar} Weekly review · ${esc(label)}</button>
+    </section>`;
+}
 
 // #/dashboard          -> root wheel (app title in the middle, areas around it)
 // #/dashboard/<areaId> -> focus wheel (that area in the middle, its goals around it)
@@ -124,6 +161,9 @@ function dashboardView(areaId) {
       <button type="button" class="btn btn-ghost btn-block mt-12" id="dash-add-task-btn">${icons.plus} Add task</button>
     </section>
 
+    ${!focus ? foodTodayRow(data, today) : ''}
+    ${!focus && weekdayOfKey(today) === 0 ? reviewDayCard(today) : ''}
+
     ${habitGrid}
 
     <div class="stats-strip" role="group" aria-label="Your stats">
@@ -154,6 +194,10 @@ function mountDashboard(root) {
     }
     if (event.target.closest('#dash-add-task-btn')) {
       openTaskDialog({ defaultDue: dateKey() });
+      return;
+    }
+    if (event.target.closest('#dash-review-btn')) {
+      openWeeklyReview();
       return;
     }
     const toggle = event.target.closest('[data-task-toggle]');

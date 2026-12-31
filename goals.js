@@ -4,12 +4,13 @@
 import {
   load, update, newId, MAX_AREAS, sortedAreas, findArea, findGoal,
   goalsForArea, goalProgress, areaProgress, goalMetric, metricRemaining, formatMetric,
+  metricHistory, recordMetricPoint, applyGoalMetric,
 } from './store.js';
 import {
   icons, esc, AREA_EMOJIS, openDialog, closeDialog, confirmDialog,
   showSaveError, formatDateKey, dateField, mountDateField, readDateField,
 } from './ui.js';
-import { dateKey } from './dates.js';
+import { dateKey, shortDateLabel } from './dates.js';
 import { taskRow, toggleTask, openTaskDialog } from './tasks.js';
 import { render } from './app.js';
 
@@ -483,7 +484,7 @@ function mountGoalForm(root, { goalId = null, areaId = null } = {}) {
           goal.areaId = chosenAreaId || goal.areaId;
           goal.why = why;
           goal.targetDate = targetDate;
-          if (metric) goal.metric = metric;
+          if (metric) goal.metric = applyGoalMetric(goal, metric, dateKey());
           else delete goal.metric;
           // Keep linked tasks pointing at the goal's new area.
           d.tasks.forEach((task) => {
@@ -522,6 +523,73 @@ function mountGoalForm(root, { goalId = null, areaId = null } = {}) {
 }
 
 /* ---------- Goal screen: #/goal/<id> ---------- */
+
+// Small line chart of a number goal's history (start → now). Not tappable.
+function metricChart(goal, today, metric) {
+  const points = metricHistory(goal, today);
+  if (points.length === 0) return '';
+  const W = 340;
+  const left = 6;
+  const plotW = W - left * 2;
+  const topY = 40;
+  const baseY = 122;
+  const PH = baseY - topY;
+  const values = points.map((point) => point.value);
+  let minVal = Math.min(...values);
+  let maxVal = Math.max(...values);
+  if (minVal === maxVal) {
+    const pad = Math.abs(minVal) > 0 ? Math.abs(minVal) * 0.08 : 1;
+    minVal -= pad;
+    maxVal += pad;
+  } else {
+    const pad = (maxVal - minVal) * 0.12;
+    minVal -= pad;
+    maxVal += pad;
+  }
+  const dayStamp = (key) => {
+    const [y, m, d] = key.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  const firstDay = dayStamp(points[0].date);
+  const lastDay = dayStamp(points[points.length - 1].date);
+  const span = lastDay - firstDay;
+  const x = (key) => (span > 0 ? left + ((dayStamp(key) - firstDay) / span) * plotW : W - left);
+  const y = (value) => baseY - ((value - minVal) / (maxVal - minVal)) * PH;
+
+  const linePts = points.map((point) => `${x(point.date).toFixed(1)},${y(point.value).toFixed(1)}`).join(' ');
+  const firstX = span > 0 ? x(points[0].date).toFixed(1) : left;
+  const lastX = x(points[points.length - 1].date).toFixed(1);
+  const lastY = y(points[points.length - 1].value).toFixed(1);
+  const midY = y((minVal + maxVal) / 2).toFixed(1);
+
+  let body = `<line x1="${left}" y1="${midY}" x2="${W - left}" y2="${midY}" class="metric-grid"/>`;
+  if (span > 0) {
+    body += `<polygon points="${firstX},${baseY} ${linePts} ${lastX},${baseY}" class="metric-area"/>`;
+    body += `<polyline points="${linePts}" class="metric-line"/>`;
+  } else {
+    body += `<line x1="${left}" y1="${lastY}" x2="${W - left}" y2="${lastY}" class="metric-line"/>`;
+  }
+  points.forEach((point, index) => {
+    const isLast = index === points.length - 1;
+    body += `<circle cx="${x(point.date).toFixed(1)}" cy="${y(point.value).toFixed(1)}" r="${isLast ? 4 : 3}" class="metric-dot${isLast ? ' last' : ''}"/>`;
+  });
+
+  const startText = formatMetric(points[0].value, metric.unit);
+  const nowText = formatMetric(metric.current, metric.unit);
+  body += `<text x="${left}" y="15" class="metric-label-start">Started ${esc(startText)}</text>`;
+  body += `<text x="${W - left}" y="15" text-anchor="end" class="metric-label-now">Now ${esc(nowText)}</text>`;
+  const firstLabel = shortDateLabel(points[0].date);
+  const lastLabel = shortDateLabel(points[points.length - 1].date);
+  if (span > 0 && firstLabel !== lastLabel) {
+    body += `<text x="${left}" y="${baseY + 16}" text-anchor="start" class="metric-day-label">${esc(firstLabel)}</text>`;
+    body += `<text x="${W - left}" y="${baseY + 16}" text-anchor="end" class="metric-day-label">${esc(lastLabel)}</text>`;
+  } else {
+    body += `<text x="${W - left}" y="${baseY + 16}" text-anchor="end" class="metric-day-label">${esc(lastLabel)}</text>`;
+  }
+
+  const aria = `Progress history: started at ${startText} on ${firstLabel}, now ${nowText} on ${lastLabel}`;
+  return `<svg class="metric-chart" viewBox="0 0 ${W} 146" role="img" aria-label="${esc(aria)}">${body}</svg>`;
+}
 
 function goalMilestoneRow(milestone) {
   return `
@@ -610,6 +678,7 @@ function goalView(goalId) {
         <h2 class="card-title">Update progress</h2>
         <span class="card-count">Now: ${esc(formatMetric(metric.current, metric.unit))}</span>
       </div>
+      ${metricChart(goal, today, metric)}
       <p class="list-empty">Type the new number and tap Save.</p>
       <form id="metric-form" class="inline-add" novalidate>
         <input id="metric-input" class="input" type="number" inputmode="decimal" step="any" value="${esc(metric.current)}" aria-label="Current number">
@@ -679,7 +748,7 @@ function mountGoal(root, goalId) {
       }
       const ok = update((d) => {
         const goal = findGoal(d, goalId);
-        if (goal && goalMetric(goal)) goal.metric.current = value;
+        if (goal && goalMetric(goal)) recordMetricPoint(goal, value, dateKey());
       });
       if (!ok) showSaveError();
       else render({ keepScroll: true });

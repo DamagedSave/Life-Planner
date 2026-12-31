@@ -2525,6 +2525,126 @@ textarea.note-body:focus {
 .bd-day-fill.over { background: var(--danger); }
 .bd-day-empty .bd-day-date { color: var(--text-dim); }
 
+/* ---------- Dashboard calories row + Sunday review card ---------- */
+
+.dash-food {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 13px 16px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.dash-food:active { opacity: .85; }
+
+.dash-food-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dash-food-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .2px;
+  color: var(--text-dim);
+}
+
+.dash-food-numbers {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-food-numbers strong {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.dash-food-numbers strong.over { color: var(--danger); }
+
+.dash-food-side {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-food-side.over { color: var(--danger); }
+
+.dash-food-bar {
+  grid-column: 1 / -1;
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .07);
+  overflow: hidden;
+}
+
+.dash-food-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.dash-food-fill.over { background: var(--danger); }
+
+.dash-review .card-text { margin: 0 0 12px; }
+
+/* ---------- Number goal history chart ---------- */
+
+.metric-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 2px 0 8px;
+}
+
+.metric-grid {
+  stroke: rgba(255, 255, 255, .07);
+  stroke-width: 1;
+}
+
+.metric-area { fill: rgba(var(--accent-rgb), .14); }
+
+.metric-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.metric-dot { fill: var(--accent); }
+.metric-dot.last { stroke: #121215; stroke-width: 1.5; }
+
+.metric-label-start {
+  fill: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-label-now {
+  fill: var(--accent);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-day-label {
+  fill: var(--text-dim);
+  font-size: 10px;
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }

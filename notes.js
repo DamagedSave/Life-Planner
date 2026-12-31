@@ -1,8 +1,9 @@
 // notes.js — the Notes tab (month-grouped list + search) and the full-screen note editor.
 // Routes handled here: #/notes  #/note/<id>
 
-import { load, update, newId, sortedAreas, findArea } from './store.js';
+import { load, update, newId, sortedAreas, findArea, weeklyReviewTemplate, weekRangeText } from './store.js';
 import { icons, esc, confirmDialog, showSaveError } from './ui.js';
+import { dateKey, shiftDateKey } from './dates.js';
 
 const MONTHS_FULL = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -84,6 +85,37 @@ function notesListHtml(data, query) {
     </section>`).join('');
 }
 
+// Creates the weekly review note for the last 7 days, or opens today's if it exists.
+export function openWeeklyReview() {
+  const data = load();
+  if (!data) return;
+  const today = dateKey();
+  const start = shiftDateKey(today, -6);
+  const existing = data.notes.find((note) => note.reviewStart === start && note.reviewEnd === today);
+  if (existing) {
+    location.hash = `#/note/${existing.id}`;
+    return;
+  }
+  const review = weeklyReviewTemplate(data, today);
+  const id = newId();
+  const ok = update((d) => {
+    d.notes.unshift({
+      id,
+      title: review.title,
+      body: review.body,
+      areaId: null,
+      updatedAt: Date.now(),
+      reviewStart: review.reviewStart,
+      reviewEnd: review.reviewEnd,
+    });
+  });
+  if (!ok) {
+    showSaveError();
+    return;
+  }
+  location.hash = `#/note/${id}`;
+}
+
 export function notesView() {
   const data = load();
   if (!data) {
@@ -91,6 +123,8 @@ export function notesView() {
     return null;
   }
   searchQuery = '';
+  const today = dateKey();
+  const weekLabel = weekRangeText(shiftDateKey(today, -6), today);
 
   const searchBox = data.notes.length > 0
     ? `<div class="search-wrap">
@@ -104,12 +138,17 @@ export function notesView() {
       <h1 class="screen-title">Notes</h1>
       <button type="button" class="btn btn-primary btn-compact" id="new-note-btn">${icons.plus} New note</button>
     </div>
+    <button type="button" class="btn btn-ghost btn-block" id="weekly-review-btn">${icons.calendar} Weekly review · ${esc(weekLabel)}</button>
     ${searchBox}
     <div id="notes-results" class="notes-results">${notesListHtml(data, searchQuery)}</div>`;
 }
 
 export function mountNotes(root) {
   root.onclick = (event) => {
+    if (event.target.closest('#weekly-review-btn')) {
+      openWeeklyReview();
+      return;
+    }
     if (!event.target.closest('#new-note-btn')) return;
     const id = newId();
     const ok = update((d) => {

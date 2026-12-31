@@ -5,13 +5,13 @@
 // Example change from a screen:
 //   update((data) => { data.tasks.push({ id: newId(), title, done: false }); });
 
-import { dateKey, shiftDateKey, weekdayOfKey } from './dates.js';
+import { dateKey, shiftDateKey, shortDateLabel, weekdayOfKey } from './dates.js';
 
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.22.0';
-export const APP_PHASE = 22;
+export const APP_VERSION = '0.23.0';
+export const APP_PHASE = 23;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -213,7 +213,17 @@ function validMetric(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return false;
   if (![m.start, m.target, m.current].every((n) => typeof n === 'number' && Number.isFinite(n))) return false;
   if (m.start === m.target) return false;
+  if (m.history !== undefined && (!Array.isArray(m.history) || !m.history.every(validMetricPoint))) return false;
   return m.unit === undefined || typeof m.unit === 'string';
+}
+
+const METRIC_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// One saved history point: a date key and the current number on that day.
+function validMetricPoint(point) {
+  return Boolean(point) && typeof point === 'object' && !Array.isArray(point)
+    && typeof point.date === 'string' && METRIC_DATE_RE.test(point.date)
+    && typeof point.value === 'number' && Number.isFinite(point.value);
 }
 
 export function goalMetric(goal) {
@@ -234,6 +244,57 @@ export function metricProgress(metric) {
 export function metricRemaining(metric) {
   const dir = Math.sign(metric.target - metric.start);
   return Math.max(0, Math.round((metric.target - metric.current) * dir * 100) / 100);
+}
+
+// Saved history points for a number goal, oldest first, one value per day.
+function cleanMetricHistory(history) {
+  const byDate = new Map();
+  if (Array.isArray(history)) {
+    history.forEach((point) => {
+      if (validMetricPoint(point)) byDate.set(point.date, { date: point.date, value: point.value });
+    });
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// History for a number goal's chart. With nothing saved yet it starts at the
+// starting value on the goal's creation day and ends at the current value today.
+export function metricHistory(goal, today = dateKey()) {
+  const m = goal?.metric;
+  if (!validMetric(m)) return [];
+  const saved = cleanMetricHistory(m.history);
+  if (saved.length > 0) return saved;
+  const createdKey = typeof goal.createdAt === 'number' && Number.isFinite(goal.createdAt)
+    ? dateKey(new Date(goal.createdAt)) : today;
+  const startKey = createdKey <= today ? createdKey : today;
+  if (startKey === today) return [{ date: today, value: m.current }];
+  return [{ date: startKey, value: m.start }, { date: today, value: m.current }];
+}
+
+// Saves a new current number and adds one history point for today.
+// A second save on the same day replaces that day's point.
+export function recordMetricPoint(goal, value, today = dateKey()) {
+  const m = goal?.metric;
+  if (!validMetric(m) || typeof value !== 'number' || !Number.isFinite(value)) return false;
+  const points = metricHistory(goal, today).filter((point) => point.date !== today);
+  points.push({ date: today, value });
+  points.sort((a, b) => a.date.localeCompare(b.date));
+  m.history = points;
+  m.current = value;
+  return true;
+}
+
+// Applies a fresh tracker from the goal form, keeping the saved history and
+// adding today's point when the current number changed.
+export function applyGoalMetric(goal, fresh, today = dateKey()) {
+  const old = goal ? goalMetric(goal) : null;
+  const saved = old && Array.isArray(goal.metric.history) ? goal.metric.history : undefined;
+  if (old && old.current !== fresh.current) {
+    const holder = { metric: { ...fresh, ...(saved ? { history: saved } : {}) } };
+    recordMetricPoint(holder, fresh.current, today);
+    return holder.metric;
+  }
+  return { ...fresh, ...(saved ? { history: saved } : {}) };
 }
 
 // A number with its unit: "£2,400", "85 kg", "12". Unit symbols such as £, $, € go in front.
@@ -610,6 +671,119 @@ export function foodRangeDayRows(data, keys) {
       logged: items.length > 0,
     };
   });
+}
+
+/* ---------- Weekly review (read-only helpers + note template) ---------- */
+
+// A window label for a date range: "25–31 Dec", "27 Dec – 2 Jan", "28 Dec 2026 – 3 Jan 2027".
+export function weekRangeText(startKey, endKey) {
+  const startLabel = shortDateLabel(startKey);
+  const endLabel = shortDateLabel(endKey);
+  if (!startLabel || !endLabel) return '';
+  const [sd, sm] = startLabel.split(' ');
+  const [ed, em] = endLabel.split(' ');
+  const sy = startKey.slice(0, 4);
+  const ey = endKey.slice(0, 4);
+  if (sy !== ey) return `${sd} ${sm} ${sy} – ${ed} ${em} ${ey}`;
+  if (sm === em) return `${sd}–${ed} ${em}`;
+  return `${sd} ${sm} – ${ed} ${em}`;
+}
+
+// The date keys from start to end, both included.
+function rangeDateKeys(startKey, endKey) {
+  const keys = [];
+  let cursor = startKey;
+  let guard = 0;
+  while (cursor <= endKey && guard < 400) {
+    keys.push(cursor);
+    cursor = shiftDateKey(cursor, 1);
+    guard += 1;
+  }
+  return keys;
+}
+
+// Numbers for the weekly review over an inclusive window: tasks completed,
+// habit days done out of scheduled days, and food totals for logged days.
+export function weekReviewStats(data, startKey, endKey) {
+  const keys = rangeDateKeys(startKey, endKey);
+  const inRange = (key) => typeof key === 'string' && key >= startKey && key <= endKey;
+  const tasksDone = data.tasks.filter((task) => task.done && inRange(task.completedOn)).length;
+
+  const habits = data.habits.map((habit) => {
+    const done = habitDoneSet(data, habit.id);
+    const days = habit.days ?? [];
+    const createdKey = typeof habit.createdAt === 'number' && Number.isFinite(habit.createdAt)
+      ? dateKey(new Date(habit.createdAt)) : startKey;
+    let scheduled = 0;
+    let count = 0;
+    keys.forEach((key) => {
+      if (key < createdKey) return;
+      if (!days.includes(weekdayOfKey(key))) return;
+      scheduled += 1;
+      if (done.has(key)) count += 1;
+    });
+    return { name: habit.name, done: count, scheduled };
+  }).filter((row) => row.scheduled > 0);
+  const habitDone = habits.reduce((sum, row) => sum + row.done, 0);
+  const habitScheduled = habits.reduce((sum, row) => sum + row.scheduled, 0);
+
+  const food = foodRangeSummary(data, keys);
+  return {
+    startKey,
+    endKey,
+    keys,
+    tasksDone,
+    habits,
+    habitDone,
+    habitScheduled,
+    habitPercent: habitScheduled > 0 ? Math.round((habitDone / habitScheduled) * 100) : null,
+    foodLoggedDays: food.loggedDays,
+    foodSpent: food.spent,
+    foodBudget: food.budget,
+    foodLeft: food.left,
+    foodOver: food.over,
+    foodAverage: food.average,
+  };
+}
+
+// A ready-to-edit note for the last 7 days including today.
+export function weeklyReviewTemplate(data, today = dateKey()) {
+  const endKey = today;
+  const startKey = shiftDateKey(today, -6);
+  const label = weekRangeText(startKey, endKey);
+  const stats = weekReviewStats(data, startKey, endKey);
+  const num = (value) => Number(value).toLocaleString('en-GB');
+  const dayCount = (n) => `${n} day${n === 1 ? '' : 's'}`;
+  const lines = [];
+
+  lines.push(`Last 7 days: ${label}`, '');
+  lines.push('Tasks');
+  lines.push(`• ${stats.tasksDone} done`, '');
+  lines.push('Habits');
+  if (stats.habits.length === 0) {
+    lines.push(data.habits.length > 0 ? '• No scheduled habit days in these 7 days' : '• No habits yet');
+  } else {
+    stats.habits.forEach((row) => lines.push(`• ${row.name}: ${row.done} of ${dayCount(row.scheduled)}`));
+    lines.push(`• All habits: ${stats.habitDone} of ${stats.habitScheduled} scheduled ${stats.habitScheduled === 1 ? 'day' : 'days'} (${stats.habitPercent}%)`);
+  }
+  lines.push('', 'Food');
+  if (stats.foodLoggedDays === 0) {
+    lines.push('• No food logged in these 7 days');
+  } else {
+    lines.push(`• ${stats.foodLoggedDays} of 7 days logged`);
+    lines.push(`• Average ${num(stats.foodAverage)} kcal per logged day`);
+    const budgetNote = stats.foodOver > 0 ? `${num(stats.foodOver)} over` : `${num(stats.foodLeft)} left`;
+    lines.push(`• ${num(stats.foodSpent)} of ${num(stats.foodBudget)} kcal budget (${budgetNote})`);
+  }
+  lines.push('', 'What went well?', '', "What is next week's focus?", '');
+
+  return {
+    title: `Week in review · ${label}`,
+    body: lines.join('\n'),
+    label,
+    reviewStart: startKey,
+    reviewEnd: endKey,
+  };
 }
 
 // Splits the title for the wheel centre: "Wifey's 2027" -> ["Wifey's", "2027"].
