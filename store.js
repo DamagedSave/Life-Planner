@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, weekdayOfKey } from './dates.js';
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.18.0';
-export const APP_PHASE = 18;
+export const APP_VERSION = '0.19.0';
+export const APP_PHASE = 19;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -26,6 +26,22 @@ export const ACCENTS = [
   { id: 'red', name: 'Red', hex: '#FF5A5A', rgb: '255, 90, 90' },
 ];
 
+// Food and calories: meals in chart stack order, target limits, and the empty food block.
+export const FOOD_MEALS = [
+  { id: 'breakfast', name: 'Breakfast' },
+  { id: 'lunch', name: 'Lunch' },
+  { id: 'dinner', name: 'Dinner' },
+  { id: 'snack', name: 'Snacks' },
+];
+export const FOOD_DEFAULT_TARGET = 2000;
+export const FOOD_MIN_TARGET = 500;
+export const FOOD_MAX_TARGET = 10000;
+export const FOOD_MAX_KCAL = 20000;
+
+function emptyFood() {
+  return { defaultTarget: FOOD_DEFAULT_TARGET, targets: {}, items: [] };
+}
+
 // The shape of an empty planner. Sections are filled in by later phases.
 export function emptyData() {
   return {
@@ -37,6 +53,7 @@ export function emptyData() {
     habitLog: {},
     habitTicks: {},
     notes: [],
+    food: emptyFood(),
   };
 }
 
@@ -60,6 +77,7 @@ export function validatePlanner(data) {
       return 'The appearance settings are damaged.';
     }
   }
+  if (data.food !== undefined && !validFood(data.food)) return 'The food log is damaged.';
   for (const key of ['areas', 'goals', 'tasks', 'habits', 'notes']) {
     if (!Array.isArray(data[key])) return `The ${key} list is missing.`;
     if (data[key].some((item) => !item || typeof item !== 'object' || typeof item.id !== 'string')) {
@@ -72,6 +90,33 @@ export function validatePlanner(data) {
     }
   }
   return null;
+}
+
+const FOOD_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isTargetNumber(value) {
+  return typeof value === 'number' && Number.isInteger(value)
+    && value >= FOOD_MIN_TARGET && value <= FOOD_MAX_TARGET;
+}
+
+// Shape check for the optional food block (old data has none and stays valid).
+function validFood(food) {
+  if (!food || typeof food !== 'object' || Array.isArray(food)) return false;
+  if (!isTargetNumber(food.defaultTarget)) return false;
+  const targets = food.targets;
+  if (!targets || typeof targets !== 'object' || Array.isArray(targets)) return false;
+  if (!Object.entries(targets).every(([key, value]) => FOOD_DATE_RE.test(key) && isTargetNumber(value))) {
+    return false;
+  }
+  if (!Array.isArray(food.items)) return false;
+  return food.items.every((item) => item && typeof item === 'object' && !Array.isArray(item)
+    && typeof item.id === 'string' && item.id !== ''
+    && FOOD_DATE_RE.test(item.date)
+    && FOOD_MEALS.some((meal) => meal.id === item.meal)
+    && typeof item.name === 'string' && item.name.trim() !== ''
+    && typeof item.kcal === 'number' && Number.isInteger(item.kcal)
+    && item.kcal >= 1 && item.kcal <= FOOD_MAX_KCAL
+    && (item.createdAt === undefined || typeof item.createdAt === 'number'));
 }
 
 function isValid(data) {
@@ -342,6 +387,104 @@ export function setAppearance(data, patch) {
   if (typeof patch.title === 'string') next.title = patch.title.slice(0, 40);
   if (typeof patch.accent === 'string') next.accent = patch.accent;
   data.appearance = next;
+}
+
+/* ---------- Food and calories ---------- */
+
+// The food block, filled with defaults when missing (old data and old backups).
+function foodBlock(data) {
+  const food = data?.food;
+  if (food && typeof food === 'object' && !Array.isArray(food)) return food;
+  return emptyFood();
+}
+
+// The food block made safe to write to: missing parts get their empty values.
+function ensureFood(data) {
+  if (!data.food || typeof data.food !== 'object' || Array.isArray(data.food)) data.food = emptyFood();
+  const food = data.food;
+  if (!food.targets || typeof food.targets !== 'object' || Array.isArray(food.targets)) food.targets = {};
+  if (!Array.isArray(food.items)) food.items = [];
+  if (!isTargetNumber(food.defaultTarget)) food.defaultTarget = FOOD_DEFAULT_TARGET;
+  return food;
+}
+
+// The default daily target from Settings.
+export function foodDefaultTarget(data) {
+  const value = foodBlock(data).defaultTarget;
+  return isTargetNumber(value) ? value : FOOD_DEFAULT_TARGET;
+}
+
+// The target for one day: the day's own saved target, or the default when it has none yet.
+export function foodDayTarget(data, date) {
+  const saved = foodBlock(data).targets?.[date];
+  return isTargetNumber(saved) ? saved : foodDefaultTarget(data);
+}
+
+// The food items for one day, oldest first.
+export function foodDayItems(data, date) {
+  const items = Array.isArray(data?.food?.items) ? data.food.items : [];
+  return items.filter((item) => item.date === date)
+    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
+}
+
+// Total calories for one day.
+export function foodDayTotal(data, date) {
+  return foodDayItems(data, date).reduce((sum, item) => sum + item.kcal, 0);
+}
+
+// Calories per meal for one day: { breakfast, lunch, dinner, snack }.
+export function foodMealTotals(data, date) {
+  const totals = {};
+  FOOD_MEALS.forEach((meal) => { totals[meal.id] = 0; });
+  foodDayItems(data, date).forEach((item) => {
+    if (totals[item.meal] !== undefined) totals[item.meal] += item.kcal;
+  });
+  return totals;
+}
+
+// One day against its target: { used, target, left, over }. Only one of left / over is above zero.
+export function foodDayStatus(data, date) {
+  const used = foodDayTotal(data, date);
+  const target = foodDayTarget(data, date);
+  return { used, target, left: Math.max(0, target - used), over: Math.max(0, used - target) };
+}
+
+// Adds a food item. The first food on a day saves the current default as that day's target,
+// so later changes to the default never rewrite historic days.
+export function addFoodItem(data, item) {
+  const food = ensureFood(data);
+  food.items.push(item);
+  if (!isTargetNumber(food.targets[item.date])) food.targets[item.date] = food.defaultTarget;
+}
+
+// Saves one day's own target. Returns false when the number is out of range.
+export function setFoodDayTarget(data, date, value) {
+  if (!isTargetNumber(value)) return false;
+  ensureFood(data).targets[date] = value;
+  return true;
+}
+
+// Saves the default daily target from Settings. Days with their own target do not change.
+export function setFoodDefaultTarget(data, value) {
+  if (!isTargetNumber(value)) return false;
+  ensureFood(data).defaultTarget = value;
+  return true;
+}
+
+// Recent foods for the quick-add chips: newest first, one per name (last calories and meal kept).
+export function recentFoods(data, limit = 8) {
+  const items = Array.isArray(data?.food?.items) ? [...data.food.items] : [];
+  items.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  const seen = new Set();
+  const list = [];
+  for (const item of items) {
+    const key = item.name.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push({ name: item.name, kcal: item.kcal, meal: item.meal });
+    if (list.length >= limit) break;
+  }
+  return list;
 }
 
 // Splits the title for the wheel centre: "Wifey's 2027" -> ["Wifey's", "2027"].

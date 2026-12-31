@@ -29,6 +29,16 @@ export function todayLabel(date = new Date()) {
   return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
 }
 
+// Weekday + day + month for a date key, e.g. "Tue 29 Dec". Returns "" when invalid.
+export function dayLabel(key) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ''));
+  if (!match) return '';
+  const month = MONTHS[Number(match[2]) - 1];
+  const day = Number(match[3]);
+  if (!month || day < 1 || day > 31) return '';
+  return `${WEEKDAYS[weekdayOfKey(key)]} ${day} ${month}`;
+}
+
 // Turns a stored date "2027-06-30" into "30 Jun 2027". Returns "" when invalid.
 export function formatDateKey(key) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ''));

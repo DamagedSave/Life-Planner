@@ -23,6 +23,7 @@ import {
   habitsView, mountHabits, monthGrid, toggleHabitDay, applyMonthGridScroll, rememberMonthGridScroll,
 } from './habits.js';
 import { notesView, mountNotes, noteEditorView, mountNoteEditor } from './notes.js';
+import { foodView, mountFood } from './food.js';
 import { settingsView, mountSettings } from './settings.js';
 import { captureWheel, playWheelTransition } from './wheel-anim.js';
 
@@ -31,6 +32,7 @@ const TABS = [
   { id: 'tasks', label: 'Tasks', icon: 'tasks' },
   { id: 'habits', label: 'Habits', icon: 'habits' },
   { id: 'notes', label: 'Notes', icon: 'notes' },
+  { id: 'food', label: 'Food', icon: 'food' },
 ];
 
 const app = document.getElementById('app');
@@ -182,6 +184,7 @@ const routes = {
   habits: { view: habitsView, mount: mountHabits, tab: 'habits' },
   notes: { view: notesView, mount: mountNotes, tab: 'notes' },
   note: { view: noteEditorView, mount: mountNoteEditor, tab: 'notes' },
+  food: { view: foodView, mount: mountFood, tab: 'food' },
   settings: { view: settingsView, mount: mountSettings, gear: true },
 };
 

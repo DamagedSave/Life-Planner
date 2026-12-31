@@ -3,6 +3,7 @@
 
 import {
   load, save, clear, update, emptyData, validatePlanner, getAppearance, setAppearance,
+  foodDefaultTarget, setFoodDefaultTarget, FOOD_MIN_TARGET, FOOD_MAX_TARGET,
   APP_VERSION, DEFAULT_TITLE,
 } from './store.js';
 import {
@@ -11,8 +12,14 @@ import {
 import { dateKey } from './dates.js';
 import { canInstall, isStandalone, promptInstall } from './install.js';
 
+function foodCount(data) {
+  return Array.isArray(data?.food?.items) ? data.food.items.length : 0;
+}
+
 function dataSummary(data) {
-  return `${data.areas.length} areas · ${data.goals.length} goals · ${data.tasks.length} tasks · ${data.habits.length} habits · ${data.notes.length} notes`;
+  const base = `${data.areas.length} areas · ${data.goals.length} goals · ${data.tasks.length} tasks · ${data.habits.length} habits · ${data.notes.length} notes`;
+  const food = foodCount(data);
+  return food > 0 ? `${base} · ${food} food items` : base;
 }
 
 export function settingsView() {
@@ -35,6 +42,21 @@ export function settingsView() {
       </div>
       <p class="help-title">Highlight colour</p>
       <div class="swatches" role="radiogroup" aria-label="Highlight colour">${accentSwatches(app.accent.id)}</div>
+    </section>
+
+    <section class="card" aria-label="Food">
+      <h2 class="card-title">Food</h2>
+      <p class="card-text">The daily calorie target for new days. Days that already have food keep the target they had.</p>
+      <div class="field mt-12">
+        <label for="food-target-input">Daily calorie target</label>
+        <input id="food-target-input" class="input" type="number" inputmode="numeric" min="${FOOD_MIN_TARGET}" max="${FOOD_MAX_TARGET}" step="1" value="${foodDefaultTarget(data)}">
+        <p class="field-help">Whole number from 500 to 10,000 kcal. Change one day by tapping its target on the Food screen.</p>
+        <p class="field-error" id="food-target-error" hidden></p>
+      </div>
+      <div class="settings-actions">
+        <button type="button" class="btn btn-primary btn-block" id="food-target-save">Save target</button>
+      </div>
+      <p class="saved-note" id="food-target-status" aria-live="polite"></p>
     </section>
 
     <section class="card" aria-label="Backup">
@@ -77,7 +99,7 @@ export function settingsView() {
 
     <section class="card" aria-label="Reset">
       <h2 class="card-title">Reset</h2>
-      <p class="card-text">Remove all areas, goals, tasks, habits and notes from this device. Export a backup first if you may want them later.</p>
+      <p class="card-text">Remove all areas, goals, tasks, habits, notes and food from this device. Export a backup first if you may want them later.</p>
       <div class="settings-actions">
         <button type="button" class="btn btn-danger-ghost btn-block" id="reset-btn">${icons.trash} Reset all data</button>
       </div>
@@ -135,6 +157,13 @@ function parseBackup(text) {
   data.habitLog = raw.habitLog;
   if (raw.habitTicks && typeof raw.habitTicks === 'object' && !Array.isArray(raw.habitTicks)) data.habitTicks = raw.habitTicks;
   if (raw.appearance && typeof raw.appearance === 'object') data.appearance = { ...raw.appearance };
+  if (raw.food && typeof raw.food === 'object' && !Array.isArray(raw.food)) {
+    data.food = {
+      defaultTarget: raw.food.defaultTarget,
+      targets: { ...raw.food.targets },
+      items: raw.food.items.map((item) => ({ ...item })),
+    };
+  }
   return { data };
 }
 
@@ -160,7 +189,8 @@ function handleImportFile(file) {
     }
 
     const d = result.data;
-    const counts = `${d.areas.length} areas, ${d.goals.length} goals, ${d.tasks.length} tasks, ${d.habits.length} habits and ${d.notes.length} notes`;
+    const food = foodCount(d);
+    const counts = `${d.areas.length} areas, ${d.goals.length} goals, ${d.tasks.length} tasks, ${d.habits.length} habits and ${d.notes.length} notes${food > 0 ? `, plus ${food} food items` : ''}`;
 
     confirmDialog({
       title: 'Replace all current data?',
@@ -183,7 +213,7 @@ function handleImportFile(file) {
 function resetAll() {
   confirmDialog({
     title: 'Reset all data?',
-    text: 'This removes all your areas, goals, tasks, habits and notes from this device.',
+    text: 'This removes all your areas, goals, tasks, habits, notes and food from this device.',
     confirmLabel: 'Continue',
     danger: true,
     onConfirm: () => {
@@ -218,6 +248,34 @@ function applyLive(root, data) {
 export function mountSettings(root) {
   const fileInput = root.querySelector('#import-file');
   const titleInput = root.querySelector('#app-title-input');
+  const foodInput = root.querySelector('#food-target-input');
+  const foodError = root.querySelector('#food-target-error');
+  const foodStatus = root.querySelector('#food-target-status');
+
+  const clearFoodMessage = () => {
+    foodError.hidden = true;
+    foodError.textContent = '';
+    foodStatus.textContent = '';
+  };
+  foodInput.addEventListener('input', clearFoodMessage);
+  root.querySelector('#food-target-save').addEventListener('click', () => {
+    const raw = foodInput.value.trim();
+    const value = Number(raw);
+    if (!/^\d+$/.test(raw) || value < FOOD_MIN_TARGET || value > FOOD_MAX_TARGET) {
+      foodError.textContent = `Enter a whole number from ${FOOD_MIN_TARGET.toLocaleString('en-GB')} to ${FOOD_MAX_TARGET.toLocaleString('en-GB')} kcal.`;
+      foodError.hidden = false;
+      foodStatus.textContent = '';
+      foodInput.focus();
+      return;
+    }
+    if (!update((d) => setFoodDefaultTarget(d, value))) {
+      showSaveError();
+      return;
+    }
+    foodError.hidden = true;
+    foodInput.value = String(value);
+    foodStatus.textContent = 'Saved. New days will use this target.';
+  });
 
   if (titleInput) {
     titleInput.addEventListener('input', () => {
