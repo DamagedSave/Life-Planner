@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, shortDateLabel, weekdayOfKey } from './dates.js'
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.24.0';
-export const APP_PHASE = 24;
+export const APP_VERSION = '0.25.0';
+export const APP_PHASE = 25;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -94,6 +94,9 @@ export function validatePlanner(data) {
     if (habit.pauses !== undefined && !validHabitPauses(habit.pauses)) {
       return 'A habit\'s pause history is damaged.';
     }
+    if (habit.challenge !== undefined && !validChallenge(habit.challenge)) {
+      return 'A habit\'s challenge dates are damaged.';
+    }
   }
   return null;
 }
@@ -115,6 +118,16 @@ function validHabitPauses(pauses) {
     }
   }
   return open <= 1;
+}
+
+// A challenge is a habit with fixed dates: { start, end }, both included.
+// Old habits have none. A challenge can be up to 366 days long.
+function validChallenge(challenge) {
+  if (!challenge || typeof challenge !== 'object' || Array.isArray(challenge)) return false;
+  if (typeof challenge.start !== 'string' || !HABIT_DATE_RE.test(challenge.start)) return false;
+  if (typeof challenge.end !== 'string' || !HABIT_DATE_RE.test(challenge.end)) return false;
+  if (challenge.end < challenge.start) return false;
+  return dayDiffKeys(challenge.start, challenge.end) <= 365;
 }
 
 const FOOD_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -366,6 +379,60 @@ export function habitIsPaused(habit) {
 // they never break a streak and are left out of done rates.
 export function habitPausedOn(habit, key) {
   return habitPauses(habit).some((pause) => key >= pause.start && (!pause.end || key <= pause.end));
+}
+
+// Whole days from one date key to another (to - from).
+function dayDiffKeys(from, to) {
+  const [fy, fm, fd] = from.split('-').map(Number);
+  const [ty, tm, td] = to.split('-').map(Number);
+  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86400000);
+}
+
+// A challenge is a habit with a fixed date range: { start, end }, both included.
+export function isChallenge(habit) {
+  return Boolean(habit && habit.challenge
+    && typeof habit.challenge.start === 'string' && typeof habit.challenge.end === 'string');
+}
+
+// Challenge numbers for a day: status (upcoming / active / finished), the
+// countdown, and the done rate over scheduled days so far. While active it
+// counts from the start date to today; once finished it covers the whole run.
+// Rest days and paused days are left out, as for habits.
+export function challengeStats(habit, data, today = dateKey()) {
+  if (!isChallenge(habit)) return null;
+  const { start, end } = habit.challenge;
+  const status = today < start ? 'upcoming' : today > end ? 'finished' : 'active';
+  const total = dayDiffKeys(start, end) + 1;
+  const done = habitDoneSet(data, habit.id);
+  const days = habit.days ?? [];
+  let scheduled = 0;
+  let count = 0;
+  if (status !== 'upcoming') {
+    const lastKey = status === 'active' ? today : end;
+    let cursor = start;
+    let guard = 0;
+    while (cursor <= lastKey && cursor <= end && guard < 400) {
+      if (days.includes(weekdayOfKey(cursor)) && !habitPausedOn(habit, cursor)) {
+        scheduled += 1;
+        if (done.has(cursor)) count += 1;
+      }
+      cursor = shiftDateKey(cursor, 1);
+      guard += 1;
+    }
+  }
+  const day = status === 'upcoming' ? 0 : status === 'finished' ? total : dayDiffKeys(start, today) + 1;
+  const daysLeft = status === 'active' ? dayDiffKeys(today, end) : 0;
+  return {
+    start,
+    end,
+    status,
+    total,
+    day,
+    daysLeft,
+    done: count,
+    scheduled,
+    percent: scheduled > 0 ? Math.round((count / scheduled) * 100) : 0,
+  };
 }
 
 // The days a habit was ticked, as a Set of "YYYY-MM-DD" keys.
@@ -777,12 +844,16 @@ export function weekReviewStats(data, startKey, endKey) {
   const habits = data.habits.map((habit) => {
     const done = habitDoneSet(data, habit.id);
     const days = habit.days ?? [];
-    const createdKey = typeof habit.createdAt === 'number' && Number.isFinite(habit.createdAt)
-      ? dateKey(new Date(habit.createdAt)) : startKey;
+    const challenge = isChallenge(habit) ? habit.challenge : null;
+    const createdKey = challenge
+      ? challenge.start
+      : (typeof habit.createdAt === 'number' && Number.isFinite(habit.createdAt)
+        ? dateKey(new Date(habit.createdAt)) : startKey);
     let scheduled = 0;
     let count = 0;
     keys.forEach((key) => {
       if (key < createdKey) return;
+      if (challenge && key > challenge.end) return;
       if (!days.includes(weekdayOfKey(key)) || habitPausedOn(habit, key)) return;
       scheduled += 1;
       if (done.has(key)) count += 1;

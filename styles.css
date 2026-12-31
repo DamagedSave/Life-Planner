@@ -2707,6 +2707,133 @@ textarea.note-body:focus {
 
 .habit-resume-btn:active { background: var(--accent-soft); }
 
+/* Chunk 2: challenge habits */
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.head-actions .btn-compact {
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.challenge-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.challenge-section .section-head { margin: 0 2px; }
+
+.habit-challenge-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .3px;
+  text-transform: uppercase;
+}
+
+.challenge-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.challenge-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13.5px;
+}
+
+.challenge-count { font-weight: 600; }
+
+.challenge-pct {
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.challenge-bar {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--card-2);
+  overflow: hidden;
+}
+
+.challenge-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), .45);
+}
+
+.challenge-progress .habit-rate { font-size: 12.5px; }
+
+.challenge-finished { padding: 0; }
+
+.challenge-finished-list {
+  display: flex;
+  flex-direction: column;
+  padding: 0 18px 8px;
+}
+
+.challenge-finished-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 52px;
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.challenge-finished-row + .challenge-finished-row {
+  border-top: 1px solid var(--border);
+}
+
+.challenge-finished-name {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.challenge-finished-meta {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.date-rows {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  align-items: start;
+}
+
+.date-col { min-width: 0; }
+
+.field-sub {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }

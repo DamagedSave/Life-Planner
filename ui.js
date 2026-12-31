@@ -86,10 +86,10 @@ function rebuildDateDays(wrap) {
   const year = Number(wrap.querySelector('[data-date-part="year"]').value);
   const current = daySel.value;
   const max = month && year ? new Date(year, month, 0).getDate() : 31;
-  const keep = current && Number(current) > max ? String(max) : current;
+  const keep = current && Number(current) > max ? String(max).padStart(2, '0') : current;
   let html = '<option value="">Day</option>';
   for (let i = 1; i <= max; i += 1) {
-    const n = String(i);
+    const n = String(i).padStart(2, '0');
     html += `<option value="${n}"${n === keep ? ' selected' : ''}>${i}</option>`;
   }
   daySel.innerHTML = html;
@@ -106,7 +106,7 @@ export function dateField(id, value = '') {
 
   let days = '<option value="">Day</option>';
   for (let i = 1; i <= 31; i += 1) {
-    const n = String(i);
+    const n = String(i).padStart(2, '0');
     days += `<option value="${n}"${n === day ? ' selected' : ''}>${i}</option>`;
   }
   let months = '<option value="">Month</option>';

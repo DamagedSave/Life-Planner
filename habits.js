@@ -4,11 +4,13 @@
 import {
   load, update, newId, sortedAreas, findArea, habitDoneSet, currentStreak, bestStreak,
   habitNeed, habitProgress, habitTicksFor, habitMonthRate, habitIsPaused, habitPausedOn,
+  isChallenge, challengeStats, weekRangeText,
 } from './store.js';
 import {
   icons, esc, openDialog, closeDialog, confirmDialog, showSaveError,
+  dateField, readDateField, mountDateField,
 } from './ui.js';
-import { dateKey, shiftDateKey, weekdayOfKey } from './dates.js';
+import { dateKey, shiftDateKey, weekdayOfKey, shortDateLabel } from './dates.js';
 import { render } from './app.js';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -65,6 +67,19 @@ function habitExtra(habit, data, today, scheduledToday, done) {
     </div>`;
 }
 
+// Tick button, Resume button or Rest day label at the top right of a card.
+function todayControl(habit, { paused, scheduledToday, doneToday, need, isParts, upcomingLabel = '' }) {
+  if (paused) return `<button type="button" class="habit-resume-btn" data-habit-resume="${esc(habit.id)}" aria-label="Resume ${esc(habit.name)}">Resume</button>`;
+  if (upcomingLabel) return `<span class="habit-rest">${esc(upcomingLabel)}</span>`;
+  if (!scheduledToday) return '<span class="habit-rest">Rest day</span>';
+  let actionLabel = doneToday ? 'Mark as not done today' : 'Mark as done today';
+  if (need > 1) {
+    if (doneToday) actionLabel = 'Clear today';
+    else actionLabel = isParts ? 'Mark all parts done today' : 'Tick one more for today';
+  }
+  return `<button type="button" class="check-btn habit-today-btn" role="checkbox" aria-checked="${doneToday}" data-habit-today="${esc(habit.id)}" aria-label="${actionLabel}: ${esc(habit.name)}"><span class="check-box">${icons.check}</span></button>`;
+}
+
 function habitCard(habit, data, today) {
   const done = habitDoneSet(data, habit.id);
   const days = habit.days ?? [];
@@ -81,21 +96,7 @@ function habitCard(habit, data, today) {
   const rateText = rate.percent == null
     ? 'No scheduled days yet this month'
     : `${rate.done} of ${rate.scheduled} scheduled ${rate.scheduled === 1 ? 'day' : 'days'} · ${rate.percent}%`;
-
-  let actionLabel = doneToday ? 'Mark as not done today' : 'Mark as done today';
-  if (need > 1) {
-    if (doneToday) actionLabel = 'Clear today';
-    else actionLabel = isParts ? 'Mark all parts done today' : 'Tick one more for today';
-  }
-
-  let todayControl;
-  if (paused) {
-    todayControl = `<button type="button" class="habit-resume-btn" data-habit-resume="${esc(habit.id)}" aria-label="Resume ${esc(habit.name)}">Resume</button>`;
-  } else if (scheduledToday) {
-    todayControl = `<button type="button" class="check-btn habit-today-btn" role="checkbox" aria-checked="${doneToday}" data-habit-today="${esc(habit.id)}" aria-label="${actionLabel}: ${esc(habit.name)}"><span class="check-box">${icons.check}</span></button>`;
-  } else {
-    todayControl = '<span class="habit-rest">Rest day</span>';
-  }
+  const control = todayControl(habit, { paused, scheduledToday, doneToday, need, isParts });
 
   return `
     <section class="card habit-card${paused ? ' habit-paused' : ''}" data-habit-card="${esc(habit.id)}">
@@ -104,7 +105,7 @@ function habitCard(habit, data, today) {
           <div class="habit-name-row"><h2 class="habit-name">${esc(habit.name)}</h2>${paused ? '<span class="habit-paused-badge">Paused</span>' : ''}</div>
           <p class="habit-meta">${esc(meta)}</p>
         </button>
-        ${todayControl}
+        ${control}
       </div>
       ${paused ? '' : habitExtra(habit, data, today, scheduledToday, done)}
       <div class="habit-streaks">
@@ -118,33 +119,110 @@ function habitCard(habit, data, today) {
     </section>`;
 }
 
+/* ---------- Challenge cards ---------- */
+
+function challengeCard(habit, data, today) {
+  const stats = challengeStats(habit, data, today);
+  const done = habitDoneSet(data, habit.id);
+  const days = habit.days ?? [];
+  const paused = habitIsPaused(habit);
+  const active = stats.status === 'active';
+  const upcoming = stats.status === 'upcoming';
+  const scheduledToday = active && days.includes(weekdayOfKey(today)) && !habitPausedOn(habit, today);
+  const doneToday = done.has(today);
+  const current = currentStreak(habit, done, today);
+  const best = bestStreak(habit, done, today);
+  const area = habit.areaId ? findArea(data, habit.areaId) : null;
+  const range = stats.start === stats.end ? shortDateLabel(stats.start) : weekRangeText(stats.start, stats.end);
+  const meta = `${scheduleLabel(days)} · ${range}${area ? ` · ${area.icon} ${area.name}` : ''}`;
+  const need = habitNeed(habit);
+  const isParts = Boolean(habit.parts?.length);
+  const control = todayControl(habit, {
+    paused, scheduledToday, doneToday, need, isParts,
+    upcomingLabel: upcoming ? 'Upcoming' : '',
+  });
+
+  let line;
+  if (upcoming) line = `Starts ${shortDateLabel(stats.start)} · ${dayWord(stats.total)}`;
+  else if (stats.daysLeft > 0) line = `Day ${stats.day} of ${stats.total} · ${dayWord(stats.daysLeft)} left`;
+  else line = `Day ${stats.total} of ${stats.total} · Last day`;
+
+  let rateText;
+  if (upcoming) rateText = 'Not started yet';
+  else if (stats.scheduled === 0) rateText = 'No scheduled days yet';
+  else rateText = `${stats.done} of ${stats.scheduled} scheduled ${stats.scheduled === 1 ? 'day' : 'days'} done`;
+
+  return `
+    <section class="card habit-card challenge-card${paused ? ' habit-paused' : ''}" data-habit-card="${esc(habit.id)}" data-challenge="1">
+      <div class="habit-top">
+        <button type="button" class="habit-open" data-habit-edit="${esc(habit.id)}">
+          <div class="habit-name-row"><h2 class="habit-name">${esc(habit.name)}</h2><span class="habit-challenge-badge">Challenge</span>${paused ? '<span class="habit-paused-badge">Paused</span>' : ''}</div>
+          <p class="habit-meta">${esc(meta)}</p>
+        </button>
+        ${control}
+      </div>
+      ${!paused && active ? habitExtra(habit, data, today, scheduledToday, done) : ''}
+      <div class="challenge-progress">
+        <div class="challenge-line">
+          <span class="challenge-count">${esc(line)}</span>
+          <span class="challenge-pct">${stats.percent}%</span>
+        </div>
+        <span class="challenge-bar" aria-hidden="true"><span class="challenge-fill" style="width:${stats.percent}%"></span></span>
+        <p class="habit-rate">${esc(rateText)}</p>
+      </div>
+      <div class="habit-foot">
+        <span class="habit-rate"><span aria-hidden="true">🔥</span> ${dayWord(current)} · Best: ${dayWord(best)}</span>
+        ${paused ? '' : `<button type="button" class="habit-pause-btn" data-habit-pause="${esc(habit.id)}" aria-label="Pause ${esc(habit.name)}">Pause</button>`}
+      </div>
+    </section>`;
+}
+
+function finishedChallengeRow(habit, data, today) {
+  const stats = challengeStats(habit, data, today);
+  const range = stats.start === stats.end ? shortDateLabel(stats.start) : weekRangeText(stats.start, stats.end);
+  const result = stats.scheduled > 0
+    ? `${stats.done} of ${stats.scheduled} ${stats.scheduled === 1 ? 'day' : 'days'} · ${stats.percent}%`
+    : 'No scheduled days';
+  return `
+    <button type="button" class="challenge-finished-row" data-habit-edit="${esc(habit.id)}" aria-label="${esc(habit.name)}: ${esc(result)}. Open to see or delete.">
+      <span class="challenge-finished-name">${esc(habit.name)}</span>
+      <span class="challenge-finished-meta">${esc(range)} · ${esc(result)}</span>
+    </button>`;
+}
+
 /* ---------- This month grid ---------- */
 
 export function monthGrid(habits, data, year, month, today) {
+  // Challenges join the grid only while they run; finished and upcoming ones
+  // live in the Challenges section instead.
+  const shown = habits.filter((habit) => !isChallenge(habit) || challengeStats(habit, data, today).status === 'active');
+  if (shown.length === 0) return '';
   const totalDays = new Date(year, month + 1, 0).getDate();
   const dayKeys = Array.from({ length: totalDays }, (_, i) => dateKey(new Date(year, month, i + 1)));
 
   const headCells = dayKeys.map((key, i) =>
     `<th class="day-num${key === today ? ' is-today' : ''}" scope="col">${i + 1}</th>`).join('');
 
-  const rows = habits.map((habit) => {
+  const rows = shown.map((habit) => {
     const done = habitDoneSet(data, habit.id);
     const days = habit.days ?? [];
+    const challenge = isChallenge(habit) ? habit.challenge : null;
     const cells = dayKeys.map((key) => {
       const scheduled = days.includes(weekdayOfKey(key));
       const paused = habitPausedOn(habit, key);
+      const inRange = !challenge || (key >= challenge.start && key <= challenge.end);
       const isFuture = key > today;
       const isDone = done.has(key);
-      const prog = scheduled && !paused && !isFuture && !isDone ? habitProgress(data, habit, key, done) : null;
+      const prog = scheduled && inRange && !paused && !isFuture && !isDone ? habitProgress(data, habit, key, done) : null;
       const isPartial = Boolean(prog && prog.count > 0);
       let cls = 'hcell';
-      if (!scheduled || paused) cls += ' off';
+      if (!scheduled || paused || !inRange) cls += ' off';
       else if (isFuture) cls += ' future';
       else if (isDone) cls += ' done';
       else if (isPartial) cls += ' partial';
-      if (key === today && scheduled && !paused) cls += ' today';
-      const disabled = !scheduled || paused || isFuture;
-      const state = paused ? 'paused' : !scheduled ? 'not scheduled' : isFuture ? 'future day' : isDone ? 'done' : isPartial ? `${prog.count} of ${prog.need} done` : 'not done';
+      if (key === today && scheduled && !paused && inRange) cls += ' today';
+      const disabled = !scheduled || paused || !inRange || isFuture;
+      const state = paused ? 'paused' : !inRange ? 'outside challenge' : !scheduled ? 'not scheduled' : isFuture ? 'future day' : isDone ? 'done' : isPartial ? `${prog.count} of ${prog.need} done` : 'not done';
       return `<td><button type="button" class="${cls}" data-habit-cell="${esc(habit.id)}" data-date="${key}" aria-label="${esc(habit.name)}, ${key}: ${state}"${disabled ? ' disabled' : ''}></button></td>`;
     }).join('');
     return `<tr><th class="habit-col" scope="row">${esc(habit.name)}</th>${cells}</tr>`;
@@ -273,25 +351,53 @@ export function habitsView() {
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth();
-  const habits = data.habits;
+  const all = data.habits;
+  const normal = all.filter((habit) => !isChallenge(habit));
+  const challengeRows = all
+    .filter((habit) => isChallenge(habit))
+    .map((habit) => ({ habit, stats: challengeStats(habit, data, today) }));
+  const running = challengeRows.filter((row) => row.stats.status !== 'finished');
+  const finished = challengeRows.filter((row) => row.stats.status === 'finished');
 
-  const addButton = `<button type="button" class="btn btn-primary btn-compact" id="add-habit-btn">${icons.plus} New habit</button>`;
-  const head = `<div class="screen-head"><h1 class="screen-title">Habits</h1>${addButton}</div>`;
+  const addHabit = `<button type="button" class="btn btn-primary btn-compact" id="add-habit-btn">${icons.plus} New habit</button>`;
+  const addChallenge = `<button type="button" class="btn btn-ghost btn-compact" id="add-challenge-btn">${icons.plus} New challenge</button>`;
+  const head = `<div class="screen-head"><h1 class="screen-title">Habits</h1><div class="head-actions">${addChallenge}${addHabit}</div></div>`;
 
-  if (habits.length === 0) {
+  if (all.length === 0) {
     return `
       ${head}
       <section class="card empty-card">
         <span class="placeholder-icon">${icons.habits}</span>
         <h2 class="card-title">No habits yet</h2>
-        <p class="card-text">Add a daily habit, tick it each day, and watch your streaks grow.</p>
+        <p class="card-text">Add a daily habit, or start a challenge with an end date, tick it each day, and watch your streaks grow.</p>
       </section>`;
   }
 
+  const challengeSection = challengeRows.length ? `
+    <div class="challenge-section">
+      <div class="section-head">
+        <h2 class="section-label">Challenges</h2>
+        ${running.length ? `<span class="card-count">${running.length}</span>` : ''}
+      </div>
+      ${running.length ? `<div class="habit-list">${running.map(({ habit }) => challengeCard(habit, data, today)).join('')}</div>` : ''}
+      ${finished.length ? `
+        <details class="card details challenge-finished">
+          <summary>
+            <span class="details-title">Finished</span>
+            <span class="details-right">
+              <span class="card-count">${finished.length}</span>
+              <span class="details-chevron">${icons.chevron}</span>
+            </span>
+          </summary>
+          <div class="challenge-finished-list">${finished.map(({ habit }) => finishedChallengeRow(habit, data, today)).join('')}</div>
+        </details>` : ''}
+    </div>` : '';
+
   return `
     ${head}
-    ${monthGrid(habits, data, year, month, today)}
-    <div class="habit-list">${habitsForToday(habits, data, today).map((habit) => habitCard(habit, data, today)).join('')}</div>`;
+    ${monthGrid(all, data, year, month, today)}
+    ${challengeSection}
+    ${normal.length ? `<div class="habit-list">${habitsForToday(normal, data, today).map((habit) => habitCard(habit, data, today)).join('')}</div>` : ''}`;
 }
 
 export function mountHabits(root) {
@@ -305,6 +411,10 @@ export function mountHabits(root) {
   root.onclick = (event) => {
     if (event.target.closest('#add-habit-btn')) {
       openHabitDialog();
+      return;
+    }
+    if (event.target.closest('#add-challenge-btn')) {
+      openHabitDialog({ challenge: true });
       return;
     }
 
@@ -369,8 +479,13 @@ function saveTicks(habitId, key, ticks) {
   if (!data) return false;
   const habit = data.habits.find((h) => h.id === habitId);
   if (!habit) return false;
-  // Only scheduled days, and never future or paused days.
+  // Only scheduled days, and never future, paused or out-of-range days.
   if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || key > today) return false;
+  if (isChallenge(habit)) {
+    const { start, end } = habit.challenge;
+    if (key < start || key > end) return false;
+    if (end < today) return false; // a finished challenge takes no more ticks
+  }
   if (habitPausedOn(habit, key)) return false;
   if (!(habit.days ?? []).includes(weekdayOfKey(key))) return false;
 
@@ -478,14 +593,19 @@ export function setHabitPaused(habitId, pause) {
 
 /* ---------- Habit dialog: add / edit ---------- */
 
-function openHabitDialog({ habitId = null } = {}) {
+function openHabitDialog({ habitId = null, challenge = false } = {}) {
   const data = load();
   if (!data) return;
   const habit = habitId ? data.habits.find((h) => h.id === habitId) : null;
   if (habitId && !habit) return;
 
   const editing = Boolean(habit);
-  const title = editing ? 'Edit habit' : 'New habit';
+  const challengeMode = editing ? isChallenge(habit) : Boolean(challenge);
+  const title = editing
+    ? (challengeMode ? 'Edit challenge' : 'Edit habit')
+    : (challengeMode ? 'New challenge' : 'New habit');
+  const startValue = challengeMode ? (editing ? habit.challenge.start : dateKey()) : '';
+  const endValue = challengeMode && editing ? habit.challenge.end : '';
   const selectedDays = new Set(editing ? (habit.days ?? []) : [0, 1, 2, 3, 4, 5, 6]);
   const selectedArea = editing ? (habit.areaId ?? '') : '';
   const areas = sortedAreas(data);
@@ -500,10 +620,25 @@ function openHabitDialog({ habitId = null } = {}) {
     <form id="habit-form" novalidate>
       <div class="form-stack">
         <div class="field">
-          <label for="habit-name">Habit</label>
-          <input id="habit-name" class="input" maxlength="40" autocomplete="off" placeholder="e.g. Morning run" value="${esc(habit?.name ?? '')}">
+          <label for="habit-name">${challengeMode ? 'Challenge' : 'Habit'}</label>
+          <input id="habit-name" class="input" maxlength="40" autocomplete="off" placeholder="${challengeMode ? 'e.g. Dry January' : 'e.g. Morning run'}" value="${esc(habit?.name ?? '')}">
           <p class="field-error" data-error hidden></p>
         </div>
+        ${challengeMode ? `<div class="field" id="challenge-dates-field">
+          <span class="field-label">Dates</span>
+          <div class="date-rows">
+            <div class="date-col">
+              <span class="field-sub">Start</span>
+              ${dateField('challenge-start', startValue)}
+            </div>
+            <div class="date-col">
+              <span class="field-sub">End</span>
+              ${dateField('challenge-end', endValue)}
+            </div>
+          </div>
+          <p class="field-help">Runs from the start date to the end date, both included. Up to 366 days.</p>
+          <p class="field-error" data-dates-error hidden></p>
+        </div>` : ''}
         <div class="field">
           <label id="habit-days-label">Days</label>
           <div class="day-picker" role="group" aria-labelledby="habit-days-label">
@@ -547,7 +682,7 @@ function openHabitDialog({ habitId = null } = {}) {
       <div class="dialog-actions dialog-actions-gap">
         ${editing ? '<button type="button" class="btn btn-danger-ghost" data-act="delete">Delete</button>' : ''}
         <button type="button" class="btn btn-ghost" data-act="cancel">Cancel</button>
-        <button type="submit" class="btn btn-primary">${editing ? 'Save' : 'Add habit'}</button>
+        <button type="submit" class="btn btn-primary">${editing ? 'Save' : (challengeMode ? 'Add challenge' : 'Add habit')}</button>
       </div>
     </form>`, { label: title });
 
@@ -561,6 +696,12 @@ function openHabitDialog({ habitId = null } = {}) {
   const partsInput = wrap.querySelector('#habit-parts');
   const targetError = wrap.querySelector('[data-target-error]');
   const partsError = wrap.querySelector('[data-parts-error]');
+  const datesError = wrap.querySelector('[data-dates-error]');
+
+  if (challengeMode) {
+    mountDateField(wrap, 'challenge-start');
+    mountDateField(wrap, 'challenge-end');
+  }
 
   wrap.querySelector('[data-act="cancel"]').addEventListener('click', closeDialog);
 
@@ -584,7 +725,7 @@ function openHabitDialog({ habitId = null } = {}) {
     });
   });
 
-  wrap.querySelectorAll('.day-chip').forEach((btn) => {
+  wrap.querySelectorAll('.day-chip[data-day]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const day = Number(btn.dataset.day);
       if (selectedDays.has(day)) selectedDays.delete(day);
@@ -631,8 +772,26 @@ function openHabitDialog({ habitId = null } = {}) {
       daysError.hidden = false;
       return;
     }
-    const days = [...selectedDays].sort((a, b) => a - b);
+    const days = [...selectedDays].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort((a, b) => a - b);
     const areaId = wrap.querySelector('#habit-area').value || null;
+
+    let challengeValue = null;
+    if (challengeMode) {
+      datesError.hidden = true;
+      const start = readDateField(wrap, 'challenge-start');
+      const end = readDateField(wrap, 'challenge-end');
+      const fail = (message) => {
+        datesError.textContent = message;
+        datesError.hidden = false;
+      };
+      if (!start && !end) { fail('Pick a start and an end date.'); return; }
+      if (!start) { fail('Pick a start date.'); return; }
+      if (!end) { fail('Pick an end date.'); return; }
+      if (end < start) { fail('The end date must be on or after the start date.'); return; }
+      const length = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000) + 1;
+      if (length > 366) { fail('Keep a challenge to 366 days or fewer.'); return; }
+      challengeValue = { start, end };
+    }
 
     let targetValue = null;
     let partsValue = null;
@@ -680,6 +839,7 @@ function openHabitDialog({ habitId = null } = {}) {
         target.name = name;
         target.days = days;
         target.areaId = areaId;
+        if (challengeValue) target.challenge = challengeValue;
         delete target.target;
         delete target.parts;
         if (habitType === 'count') target.target = targetValue;
@@ -690,6 +850,7 @@ function openHabitDialog({ habitId = null } = {}) {
     } else {
       ok = update((d) => {
         const fresh = { id: newId(), name, days, areaId, createdAt: Date.now() };
+        if (challengeValue) fresh.challenge = challengeValue;
         if (habitType === 'count') fresh.target = targetValue;
         if (habitType === 'parts') fresh.parts = partsValue;
         d.habits.push(fresh);
