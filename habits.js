@@ -127,7 +127,7 @@ export function monthGrid(habits, data, year, month, today) {
       else if (isFuture) cls += ' future';
       else if (isDone) cls += ' done';
       else if (isPartial) cls += ' partial';
-      if (key === today) cls += ' today';
+      if (key === today && scheduled) cls += ' today';
       const disabled = !scheduled || isFuture;
       const state = !scheduled ? 'not scheduled' : isFuture ? 'future day' : isDone ? 'done' : isPartial ? `${prog.count} of ${prog.need} done` : 'not done';
       return `<td><button type="button" class="${cls}" data-habit-cell="${esc(habit.id)}" data-date="${key}" aria-label="${esc(habit.name)}, ${key}: ${state}"${disabled ? ' disabled' : ''}></button></td>`;
