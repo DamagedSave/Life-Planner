@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, weekdayOfKey } from './dates.js';
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.20.0';
-export const APP_PHASE = 20;
+export const APP_VERSION = '0.21.0';
+export const APP_PHASE = 21;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -37,6 +37,7 @@ export const FOOD_DEFAULT_TARGET = 2000;
 export const FOOD_MIN_TARGET = 500;
 export const FOOD_MAX_TARGET = 10000;
 export const FOOD_MAX_KCAL = 20000;
+export const FOOD_MAX_AMOUNT = 99;
 
 function emptyFood() {
   return { defaultTarget: FOOD_DEFAULT_TARGET, targets: {}, items: [] };
@@ -116,6 +117,8 @@ function validFood(food) {
     && typeof item.name === 'string' && item.name.trim() !== ''
     && typeof item.kcal === 'number' && Number.isInteger(item.kcal)
     && item.kcal >= 1 && item.kcal <= FOOD_MAX_KCAL
+    && (item.amount === undefined || (typeof item.amount === 'number' && Number.isInteger(item.amount)
+      && item.amount >= 1 && item.amount <= FOOD_MAX_AMOUNT))
     && (item.createdAt === undefined || typeof item.createdAt === 'number'));
 }
 
@@ -427,9 +430,20 @@ export function foodDayItems(data, date) {
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0));
 }
 
+// How many of the item were eaten: the saved amount, or 1 when missing (older items).
+export function foodItemAmount(item) {
+  const value = item?.amount;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= FOOD_MAX_AMOUNT ? value : 1;
+}
+
+// Calories for one saved row: kcal each × amount.
+export function foodItemKcal(item) {
+  return (Number.isFinite(item?.kcal) ? item.kcal : 0) * foodItemAmount(item);
+}
+
 // Total calories for one day.
 export function foodDayTotal(data, date) {
-  return foodDayItems(data, date).reduce((sum, item) => sum + item.kcal, 0);
+  return foodDayItems(data, date).reduce((sum, item) => sum + foodItemKcal(item), 0);
 }
 
 // Calories per meal for one day: { breakfast, lunch, dinner, snack }.
@@ -437,7 +451,7 @@ export function foodMealTotals(data, date) {
   const totals = {};
   FOOD_MEALS.forEach((meal) => { totals[meal.id] = 0; });
   foodDayItems(data, date).forEach((item) => {
-    if (totals[item.meal] !== undefined) totals[item.meal] += item.kcal;
+    if (totals[item.meal] !== undefined) totals[item.meal] += foodItemKcal(item);
   });
   return totals;
 }
@@ -517,7 +531,7 @@ export function foodRangeSummary(data, keys) {
     if (items.length === 0) return;
     loggedDays += 1;
     budget += foodDayTarget(data, key);
-    spent += items.reduce((sum, item) => sum + item.kcal, 0);
+    spent += items.reduce((sum, item) => sum + foodItemKcal(item), 0);
   });
   return {
     budget,
@@ -537,7 +551,7 @@ export function foodMealBreakdown(data, keys) {
   keys.forEach((key) => {
     foodDayItems(data, key).forEach((item) => {
       if (!totals[item.meal]) return;
-      totals[item.meal].kcal += item.kcal;
+      totals[item.meal].kcal += foodItemKcal(item);
       totals[item.meal].items += 1;
     });
   });
@@ -566,7 +580,7 @@ export function foodTopFoods(data, keys, limit = 5) {
       const key = foodNameKey(item.name);
       if (!rows || !key) return;
       const row = rows.get(key) || { name: item.name.trim().replace(/\s+/g, ' '), kcal: 0, times: 0 };
-      row.kcal += item.kcal;
+      row.kcal += foodItemKcal(item);
       row.times += 1;
       rows.set(key, row);
     });
@@ -585,7 +599,7 @@ export function foodTopFoods(data, keys, limit = 5) {
 export function foodRangeDayRows(data, keys) {
   return [...keys].reverse().map((date) => {
     const items = foodDayItems(data, date);
-    const used = items.reduce((sum, item) => sum + item.kcal, 0);
+    const used = items.reduce((sum, item) => sum + foodItemKcal(item), 0);
     const target = foodDayTarget(data, date);
     return {
       date,

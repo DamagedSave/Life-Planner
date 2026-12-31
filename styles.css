@@ -2230,6 +2230,30 @@ textarea.note-body:focus {
   overflow-wrap: anywhere;
 }
 
+.food-row-qty {
+  color: var(--text-dim);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.food-two-col {
+  display: grid;
+  grid-template-columns: 1fr 104px;
+  gap: 10px;
+  align-items: start;
+}
+
+.food-two-col .field { min-width: 0; }
+
+.food-total {
+  margin-top: -8px;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.food-total[hidden] { display: none; }
+
 .food-row-kcal {
   flex-shrink: 0;
   font-size: 13px;

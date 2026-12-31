@@ -3,8 +3,9 @@
 // Routes handled here: #/food (today)  #/food/7  #/food/14  #/food/<date>
 
 import {
-  load, update, newId, FOOD_MEALS, FOOD_MIN_TARGET, FOOD_MAX_TARGET, FOOD_MAX_KCAL,
+  load, update, newId, FOOD_MEALS, FOOD_MIN_TARGET, FOOD_MAX_TARGET, FOOD_MAX_KCAL, FOOD_MAX_AMOUNT,
   foodDefaultTarget, foodDayTarget, foodDayItems, foodDayStatus, foodMealTotals,
+  foodItemAmount, foodItemKcal,
   addFoodItem, setFoodDayTarget, recentFoods,
   foodRangeDays, foodRangeSummary, foodRangeDayRows, foodMealBreakdown, foodTopFoods,
 } from './store.js';
@@ -56,12 +57,15 @@ function mealSections(data, date) {
   const items = foodDayItems(data, date);
   return FOOD_MEALS.map((meal) => {
     const mealItems = items.filter((item) => item.meal === meal.id);
-    const total = mealItems.reduce((sum, item) => sum + item.kcal, 0);
-    const rows = mealItems.map((item) => `
+    const total = mealItems.reduce((sum, item) => sum + foodItemKcal(item), 0);
+    const rows = mealItems.map((item) => {
+      const amount = foodItemAmount(item);
+      return `
       <button type="button" class="food-row" data-food-edit="${esc(item.id)}">
-        <span class="food-row-name">${esc(item.name)}</span>
-        <span class="food-row-kcal">${fmt(item.kcal)}</span>
-      </button>`).join('');
+        <span class="food-row-name">${esc(item.name)}${amount > 1 ? ` <span class="food-row-qty">×${amount}</span>` : ''}</span>
+        <span class="food-row-kcal">${fmt(foodItemKcal(item))}</span>
+      </button>`;
+    }).join('');
     return `
       <section class="card food-meal" aria-label="${esc(meal.name)}">
         <div class="card-head">
@@ -172,7 +176,7 @@ function multiDayChart(data, keys, today) {
     return {
       key,
       has: items.length > 0,
-      used: items.reduce((sum, item) => sum + item.kcal, 0),
+      used: items.reduce((sum, item) => sum + foodItemKcal(item), 0),
       target: foodDayTarget(data, key),
     };
   });
@@ -336,7 +340,7 @@ function cumulativePoints(data, keys) {
     const items = foodDayItems(data, key);
     if (items.length > 0) {
       b += foodDayTarget(data, key);
-      s += items.reduce((sum, item) => sum + item.kcal, 0);
+      s += items.reduce((sum, item) => sum + foodItemKcal(item), 0);
     }
     budget.push(b);
     spend.push(s);
@@ -610,10 +614,17 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
           <label for="food-name">Food</label>
           <input id="food-name" class="input" maxlength="80" autocomplete="off" placeholder="e.g. Chicken salad" value="${esc(item?.name ?? '')}">
         </div>
-        <div class="field">
-          <label for="food-kcal">Calories (kcal)</label>
-          <input id="food-kcal" class="input" type="number" inputmode="numeric" min="1" max="${FOOD_MAX_KCAL}" step="1" placeholder="e.g. 520" value="${editing ? esc(item.kcal) : ''}">
+        <div class="food-two-col">
+          <div class="field">
+            <label for="food-kcal">Calories (kcal each)</label>
+            <input id="food-kcal" class="input" type="number" inputmode="numeric" min="1" max="${FOOD_MAX_KCAL}" step="1" placeholder="e.g. 520" value="${editing ? esc(item.kcal) : ''}">
+          </div>
+          <div class="field">
+            <label for="food-amount">Amount</label>
+            <input id="food-amount" class="input" type="number" inputmode="numeric" min="1" max="${FOOD_MAX_AMOUNT}" step="1" placeholder="1" value="${editing ? foodItemAmount(item) : '1'}">
+          </div>
         </div>
+        <p class="field-help food-total" id="food-total-hint" hidden></p>
         <div class="field">
           <span class="field-label" id="food-meal-label">Meal</span>
           <div class="quick-row" role="group" aria-labelledby="food-meal-label">
@@ -632,6 +643,8 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
   const form = wrap.querySelector('#food-form');
   const nameEl = wrap.querySelector('#food-name');
   const kcalEl = wrap.querySelector('#food-kcal');
+  const amountEl = wrap.querySelector('#food-amount');
+  const totalEl = wrap.querySelector('#food-total-hint');
   const errorEl = wrap.querySelector('[data-error]');
   const recentsWrap = wrap.querySelector('#food-recents-wrap');
 
@@ -660,6 +673,21 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
   }
   nameEl.addEventListener('input', syncRecents);
 
+  // Show the sum only when the amount is two or more and both numbers are valid.
+  function syncTotal() {
+    const kcalRaw = kcalEl.value.trim();
+    const amountRaw = amountEl.value.trim();
+    const kcal = Number(kcalRaw);
+    const amount = Number(amountRaw);
+    const good = /^\d+$/.test(kcalRaw) && kcal >= 1 && kcal <= FOOD_MAX_KCAL
+      && /^\d+$/.test(amountRaw) && amount >= 2 && amount <= FOOD_MAX_AMOUNT;
+    totalEl.hidden = !good;
+    if (good) totalEl.textContent = `${amount} × ${fmt(kcal)} = ${fmt(kcal * amount)} kcal total`;
+  }
+  kcalEl.addEventListener('input', syncTotal);
+  amountEl.addEventListener('input', syncTotal);
+  syncTotal();
+
   wrap.querySelectorAll('[data-recent]').forEach((chip) => {
     chip.addEventListener('click', () => {
       const recent = recents[Number(chip.dataset.recent)];
@@ -667,6 +695,7 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
       kcalEl.value = String(recent.kcal);
       selectMeal(recent.meal);
       syncRecents();
+      syncTotal();
       kcalEl.focus();
     });
   });
@@ -687,6 +716,12 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
       showError(`Enter the calories as a whole number from 1 to ${fmt(FOOD_MAX_KCAL)}.`, kcalEl);
       return;
     }
+    const rawAmount = amountEl.value.trim();
+    const amount = Number(rawAmount);
+    if (!/^\d+$/.test(rawAmount) || amount < 1 || amount > FOOD_MAX_AMOUNT) {
+      showError(`Enter the amount as a whole number from 1 to ${FOOD_MAX_AMOUNT}.`, amountEl);
+      return;
+    }
 
     let ok;
     if (editing) {
@@ -695,11 +730,12 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
         if (!target) return;
         target.name = name;
         target.kcal = kcal;
+        target.amount = amount;
         target.meal = chosenMeal;
       });
     } else {
       ok = update((d) => {
-        addFoodItem(d, { id: newId(), date: day, meal: chosenMeal, name, kcal, createdAt: Date.now() });
+        addFoodItem(d, { id: newId(), date: day, meal: chosenMeal, name, kcal, amount, createdAt: Date.now() });
       });
     }
     if (!ok) {
@@ -712,9 +748,10 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
 
   wrap.querySelector('[data-act="delete"]')?.addEventListener('click', () => {
     closeDialog();
+    const itemAmount = foodItemAmount(item);
     confirmDialog({
       title: 'Delete this food?',
-      text: `“${item.name}” (${fmt(item.kcal)} kcal) will be removed.`,
+      text: `“${item.name}${itemAmount > 1 ? ` ×${itemAmount}` : ''}” (${fmt(foodItemKcal(item))} kcal) will be removed.`,
       confirmLabel: 'Delete food',
       danger: true,
       onConfirm: () => {
