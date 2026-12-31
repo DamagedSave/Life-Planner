@@ -29,6 +29,16 @@ export function todayLabel(date = new Date()) {
   return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
 }
 
+// Day + short month for a date key, e.g. "29 Nov". Returns "" when invalid.
+export function shortDateLabel(key) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ''));
+  if (!match) return '';
+  const month = MONTHS[Number(match[2]) - 1];
+  const day = Number(match[3]);
+  if (!month || day < 1 || day > 31) return '';
+  return `${day} ${month}`;
+}
+
 // Weekday + day + month for a date key, e.g. "Tue 29 Dec". Returns "" when invalid.
 export function dayLabel(key) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ''));

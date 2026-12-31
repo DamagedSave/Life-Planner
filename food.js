@@ -6,11 +6,12 @@ import {
   load, update, newId, FOOD_MEALS, FOOD_MIN_TARGET, FOOD_MAX_TARGET, FOOD_MAX_KCAL,
   foodDefaultTarget, foodDayTarget, foodDayItems, foodDayStatus, foodMealTotals,
   addFoodItem, setFoodDayTarget, recentFoods,
+  foodRangeDays, foodRangeSummary, foodRangeDayRows, foodMealBreakdown, foodTopFoods,
 } from './store.js';
 import {
   icons, esc, openDialog, closeDialog, confirmDialog, showSaveError,
 } from './ui.js';
-import { dateKey, shiftDateKey, dayLabel, weekdayOfKey } from './dates.js';
+import { dateKey, shiftDateKey, dayLabel, shortDateLabel, weekdayOfKey } from './dates.js';
 import { render } from './app.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -273,6 +274,7 @@ function todayView(data, today, range) {
     </div>
     ${summaryCard(data, today)}
     ${body}
+    <a class="btn btn-ghost btn-block" href="#/food/breakdown">${icons.trend} Breakdown · 7 / 30 / 90 days</a>
     ${mealSections(data, today)}`;
 }
 
@@ -292,6 +294,288 @@ function dayView(data, key, today) {
     </div>
     ${summaryCard(data, key)}
     ${mealSections(data, key)}`;
+}
+
+/* ---------- Breakdown screen (7 / 30 / 90 days) ---------- */
+
+const BREAKDOWN_RANGES = ['7', '30', '90'];
+
+function breakdownSummaryCard(summary) {
+  const over = summary.over > 0;
+  return `
+    <section class="card food-summary" aria-label="Range summary">
+      <p class="food-summary-line">
+        <span class="food-used${over ? ' over' : ''}">${fmt(summary.spent)}</span>
+        <span class="food-of">of ${fmt(summary.budget)} kcal</span>
+      </p>
+      <p class="food-summary-status${over ? ' over' : ''}">${over ? `${fmt(summary.over)} over budget` : `${fmt(summary.left)} left`}</p>
+      <div class="stats-strip breakdown-stats" role="group" aria-label="Range stats">
+        <div class="stat">
+          <span class="stat-value">${fmt(summary.average)}</span>
+          <span class="stat-label">Avg / logged day</span>
+        </div>
+        <div class="stat">
+          <span class="stat-value">${summary.loggedDays}/${summary.totalDays}</span>
+          <span class="stat-label">Days logged</span>
+        </div>
+        <div class="stat">
+          <span class="stat-value">${fmt(summary.budget)}</span>
+          <span class="stat-label">Budget</span>
+        </div>
+      </div>
+    </section>`;
+}
+
+// Running totals for each day in the range: empty days hold both flat.
+function cumulativePoints(data, keys) {
+  const budget = [];
+  const spend = [];
+  let b = 0;
+  let s = 0;
+  keys.forEach((key) => {
+    const items = foodDayItems(data, key);
+    if (items.length > 0) {
+      b += foodDayTarget(data, key);
+      s += items.reduce((sum, item) => sum + item.kcal, 0);
+    }
+    budget.push(b);
+    spend.push(s);
+  });
+  return { budget, spend };
+}
+
+// Which days get a label under the chart, by range, so labels never crowd.
+function axisLabelIndexes(keys, range) {
+  const n = keys.length;
+  if (range === '7') return keys.map((_, i) => i);
+  if (range === '30') return [0, 7, 14, 21, n - 1];
+  const marks = [0];
+  for (let i = 1; i < n; i += 1) {
+    if (keys[i].slice(0, 7) !== keys[i - 1].slice(0, 7)) marks.push(i);
+  }
+  // Keep month marks clear of the today label at the right edge.
+  return [...marks.filter((i) => i === 0 || n - 1 - i >= 8), n - 1];
+}
+
+// Two running-total lines: budget (dashed) and spent (accent), with red where spend is ahead.
+function cumulativeChart(data, keys, today, range) {
+  const n = keys.length;
+  const { budget, spend } = cumulativePoints(data, keys);
+  const endBudget = budget[n - 1];
+  const endSpend = spend[n - 1];
+  const over = endSpend > endBudget;
+  const maxVal = Math.max(1, endBudget, endSpend);
+  const W = 340;
+  const left = 6;
+  const plotW = W - left * 2;
+  const baseY = 174;
+  const PH = 126;
+  const x = (i) => left + (i / (n - 1)) * plotW;
+  const y = (value) => baseY - (value / maxVal) * PH;
+
+  let body = `<line x1="${left}" y1="${y(maxVal / 2).toFixed(1)}" x2="${W - left}" y2="${y(maxVal / 2).toFixed(1)}" class="bd-grid"/>`;
+
+  // Shade the gap between the lines: accent while spend is under budget, red while it is over.
+  const poly = (points, isOver) => {
+    const text = points.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
+    body += `<polygon points="${text}" class="${isOver ? 'bd-area-over' : 'bd-area'}"/>`;
+  };
+  for (let i = 0; i < n - 1; i += 1) {
+    const x0 = x(i);
+    const x1 = x(i + 1);
+    const yb0 = y(budget[i]);
+    const yb1 = y(budget[i + 1]);
+    const ys0 = y(spend[i]);
+    const ys1 = y(spend[i + 1]);
+    const gap0 = spend[i] - budget[i];
+    const gap1 = spend[i + 1] - budget[i + 1];
+    if (gap0 <= 0 && gap1 <= 0) {
+      poly([[x0, yb0], [x1, yb1], [x1, ys1], [x0, ys0]], false);
+    } else if (gap0 >= 0 && gap1 >= 0) {
+      poly([[x0, yb0], [x1, yb1], [x1, ys1], [x0, ys0]], true);
+    } else {
+      // The lines cross inside this day: split the shade at the crossing point.
+      const t = gap0 / (gap0 - gap1);
+      const xm = x0 + (x1 - x0) * t;
+      const ym = y(budget[i] + (budget[i + 1] - budget[i]) * t);
+      if (gap0 > 0) {
+        poly([[x0, yb0], [xm, ym], [x0, ys0]], true);
+        poly([[xm, ym], [x1, yb1], [x1, ys1]], false);
+      } else {
+        poly([[x0, yb0], [xm, ym], [x0, ys0]], false);
+        poly([[xm, ym], [x1, yb1], [x1, ys1]], true);
+      }
+    }
+  }
+
+  const linePoints = (values) => values.map((value, i) => `${x(i).toFixed(1)},${y(value).toFixed(1)}`).join(' ');
+  body += `<polyline points="${linePoints(budget)}" class="bd-line-budget"/>`;
+  body += `<polyline points="${linePoints(spend)}" class="bd-line-spend"/>`;
+
+  body += `<text x="${left}" y="15" class="bd-label-spend${over ? ' over' : ''}">Spent ${fmt(endSpend)}</text>`;
+  body += `<text x="${W - left}" y="15" text-anchor="end" class="bd-label-budget">Budget ${fmt(endBudget)}</text>`;
+
+  axisLabelIndexes(keys, range).forEach((i) => {
+    // Weekday letters are narrow enough to sit centred on their point; dates at the edges align inward.
+    const anchor = range === '7' || (i !== 0 && i !== n - 1) ? 'middle' : i === 0 ? 'start' : 'end';
+    const text = range === '7' ? weekdayLetter(keys[i]) : shortDateLabel(keys[i]);
+    body += `<text x="${x(i).toFixed(1)}" y="${baseY + 16}" text-anchor="${anchor}" class="food-day-label${keys[i] === today ? ' today' : ''}">${esc(text)}</text>`;
+  });
+
+  return `<svg class="food-chart bd-chart" viewBox="0 0 ${W} 198" role="img" aria-label="Budget ${fmt(endBudget)} kcal and spent ${fmt(endSpend)} kcal over the last ${n} days">${body}</svg>`;
+}
+
+function breakdownChartCard(data, keys, today, range) {
+  return `
+    <section class="card" aria-label="Budget and spent chart">
+      <div class="card-head">
+        <h2 class="card-title">Budget vs spent</h2>
+        <span class="card-count">Last ${range} days</span>
+      </div>
+      ${cumulativeChart(data, keys, today, range)}
+    </section>`;
+}
+
+// A share of the budget as a label: one decimal under 10%, whole numbers above.
+function fmtShare(share) {
+  const pct = share * 100;
+  if (pct >= 10) return `${Math.round(pct)}%`;
+  const oneDp = Math.round(pct * 10) / 10;
+  return oneDp >= 10 ? '10%' : `${oneDp.toFixed(1)}%`;
+}
+
+// Bar width in % of the card: the share of budget, capped at a full bar.
+function shareWidth(share) {
+  return Math.min(100, share * 100).toFixed(1);
+}
+
+function mealIndex(mealId) {
+  return FOOD_MEALS.findIndex((meal) => meal.id === mealId);
+}
+
+// By-meal rows, biggest first: name, kcal, share of budget and a bar.
+function breakdownMealsCard(rows) {
+  const items = rows.map((row) => {
+    const index = mealIndex(row.meal);
+    return `
+      <div class="bd-row">
+        <div class="bd-row-top">
+          <span class="bd-row-name"><span class="meal-dot meal-${index}" aria-hidden="true"></span>${esc(row.name)}</span>
+          <span class="bd-row-value">${fmt(row.kcal)} kcal</span>
+        </div>
+        <div class="bd-row-bar"><span class="bd-fill meal-bg-${index}" style="width:${shareWidth(row.share)}%"></span></div>
+        <div class="bd-row-sub">${fmtShare(row.share)} of budget</div>
+      </div>`;
+  }).join('');
+
+  return `
+    <section class="card" aria-label="By meal">
+      <div class="card-head">
+        <h2 class="card-title">By meal</h2>
+        <span class="card-count">Share of budget</span>
+      </div>
+      <div class="bd-rows">${items}</div>
+    </section>`;
+}
+
+// Up to five foods per meal, in the same biggest-first meal order.
+function breakdownTopFoodsCard(mealRows, topFoods) {
+  const groups = mealRows.map((mealRow) => {
+    const foods = topFoods[mealRow.meal] || [];
+    if (foods.length === 0) return '';
+    const index = mealIndex(mealRow.meal);
+    const items = foods.map((food) => `
+      <div class="bd-row">
+        <div class="bd-row-top">
+          <span class="bd-row-name">${esc(food.name)}</span>
+          <span class="bd-row-value">${fmt(food.kcal)} kcal</span>
+        </div>
+        <div class="bd-row-bar"><span class="bd-fill meal-bg-${index}" style="width:${shareWidth(food.share)}%"></span></div>
+        <div class="bd-row-sub">${fmtShare(food.share)} of budget · ${food.times} ${food.times === 1 ? 'time' : 'times'}</div>
+      </div>`).join('');
+    return `
+      <div class="bd-group">
+        <div class="bd-group-head">
+          <span class="bd-group-name"><span class="meal-dot meal-${index}" aria-hidden="true"></span>${esc(mealRow.name)}</span>
+          <span class="card-count">${fmt(mealRow.kcal)} kcal</span>
+        </div>
+        <div class="bd-rows">${items}</div>
+      </div>`;
+  }).join('');
+  if (!groups) return '';
+
+  return `
+    <section class="card" aria-label="Top foods by meal">
+      <div class="card-head">
+        <h2 class="card-title">Top foods</h2>
+        <span class="card-count">Top 5 per meal</span>
+      </div>
+      ${groups}
+    </section>`;
+}
+
+// Every day in the range, newest first. Each row opens that day.
+function breakdownDaysCard(rows) {
+  const items = rows.map((row) => {
+    if (!row.logged) {
+      return `
+        <a class="bd-day bd-day-empty" href="#/food/${row.date}">
+          <span class="bd-day-info">
+            <span class="bd-day-date">${esc(dayLabel(row.date))}</span>
+            <span class="bd-day-nums">No food logged</span>
+          </span>
+        </a>`;
+    }
+    const over = row.over > 0;
+    const pct = Math.min(100, Math.round((row.used / row.target) * 100));
+    return `
+      <a class="bd-day" href="#/food/${row.date}">
+        <span class="bd-day-info">
+          <span class="bd-day-date">${esc(dayLabel(row.date))}</span>
+          <span class="bd-day-nums">${fmt(row.used)} of ${fmt(row.target)} kcal</span>
+        </span>
+        <span class="bd-day-status${over ? ' over' : ''}">${over ? `${fmt(row.over)} over` : `${fmt(row.left)} left`}</span>
+        <span class="bd-day-bar"><span class="bd-day-fill${over ? ' over' : ''}" style="width:${pct}%"></span></span>
+      </a>`;
+  }).join('');
+
+  return `
+    <section class="card bd-days-card" aria-label="Days">
+      <div class="card-head">
+        <h2 class="card-title">Days</h2>
+        <span class="card-count">${rows.length}</span>
+      </div>
+      <div class="bd-days">${items}</div>
+    </section>`;
+}
+
+function breakdownView(data, today, range) {
+  const keys = foodRangeDays(Number(range), today);
+  const summary = foodRangeSummary(data, keys);
+  const chips = `
+    <div class="seg breakdown-range" role="tablist" aria-label="Range">
+      ${BREAKDOWN_RANGES.map((value) => `<a href="#/food/breakdown/${value}" role="tab" aria-selected="${range === value}" class="${range === value ? 'active' : ''}">${value} days</a>`).join('')}
+    </div>`;
+
+  let body;
+  if (summary.loggedDays === 0) {
+    body = `<p class="food-empty">No food logged in the last ${range} days.</p>`;
+  } else {
+    const meals = foodMealBreakdown(data, keys);
+    body = `${breakdownSummaryCard(summary)}
+      ${breakdownChartCard(data, keys, today, range)}
+      ${meals.length ? breakdownMealsCard(meals) : ''}
+      ${breakdownTopFoodsCard(meals, foodTopFoods(data, keys, 5))}
+      ${breakdownDaysCard(foodRangeDayRows(data, keys))}`;
+  }
+
+  return `
+    <div class="topbar">
+      <a class="icon-btn" href="#/food" aria-label="Back to Food">${icons.back}</a>
+    </div>
+    <h1 class="screen-title">Breakdown</h1>
+    ${chips}
+    ${body}`;
 }
 
 /* ---------- Food item dialog (add / edit) ---------- */
@@ -509,13 +793,18 @@ function openDayTargetDialog(date, isToday) {
 
 /* ---------- Screen view + mount ---------- */
 
-export function foodView(param) {
+export function foodView(param, rangeParam) {
   const data = load();
   if (!data) {
     location.replace('#/setup');
     return null;
   }
   const today = dateKey();
+
+  if (param === 'breakdown') {
+    const range = rangeParam === '7' || rangeParam === '90' ? rangeParam : '30';
+    return breakdownView(data, today, range);
+  }
 
   if (param && DATE_RE.test(param)) {
     if (!realDate(param) || param > today) {

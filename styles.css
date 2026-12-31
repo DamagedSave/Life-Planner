@@ -2122,10 +2122,10 @@ textarea.note-body:focus {
   border-radius: 50%;
 }
 
-.meal-dot.meal-0 { background: var(--accent); }
-.meal-dot.meal-1 { background: rgba(var(--accent-rgb), .74); }
-.meal-dot.meal-2 { background: rgba(var(--accent-rgb), .52); }
-.meal-dot.meal-3 { background: rgba(var(--accent-rgb), .34); }
+.meal-dot.meal-0, .meal-bg-0 { background: var(--accent); }
+.meal-dot.meal-1, .meal-bg-1 { background: rgba(var(--accent-rgb), .74); }
+.meal-dot.meal-2, .meal-bg-2 { background: rgba(var(--accent-rgb), .52); }
+.meal-dot.meal-3, .meal-bg-3 { background: rgba(var(--accent-rgb), .34); }
 
 .food-chart-note {
   margin: 8px 0 0;
@@ -2308,6 +2308,198 @@ textarea.note-body:focus {
 }
 
 .btn-linklike:active { opacity: .75; }
+
+/* ---------- Food breakdown screen ---------- */
+
+.bd-chart { margin-top: 4px; }
+
+.bd-grid {
+  stroke: rgba(255, 255, 255, .07);
+  stroke-width: 1;
+}
+
+.bd-area { fill: rgba(var(--accent-rgb), .16); }
+.bd-area-over { fill: rgba(255, 77, 77, .22); }
+
+.bd-line-budget {
+  fill: none;
+  stroke: rgba(255, 255, 255, .42);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.bd-line-spend {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.bd-label-spend {
+  fill: var(--accent);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-label-spend.over { fill: var(--danger); }
+
+.bd-label-budget {
+  fill: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.breakdown-stats {
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 12px;
+  padding: 12px 2px;
+}
+
+.bd-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bd-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bd-row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bd-row-value {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-row-bar {
+  display: block;
+  height: 5px;
+  margin: 6px 0 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .07);
+  overflow: hidden;
+}
+
+.bd-fill {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  border-radius: 999px;
+}
+
+.bd-row-sub {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-group + .bd-group {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(38, 38, 44, .6);
+}
+
+.bd-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.bd-group-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .3px;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.bd-days { display: flex; flex-direction: column; }
+
+.bd-day {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 44px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(38, 38, 44, .6);
+  color: var(--text);
+}
+
+.bd-day:last-child { border-bottom: 0; }
+.bd-day:active { opacity: .8; }
+
+.bd-day-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bd-day-date {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.bd-day-nums {
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-day-status {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.bd-day-status.over { color: var(--danger); }
+
+.bd-day-bar {
+  grid-column: 1 / -1;
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .07);
+  overflow: hidden;
+}
+
+.bd-day-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.bd-day-fill.over { background: var(--danger); }
+.bd-day-empty .bd-day-date { color: var(--text-dim); }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

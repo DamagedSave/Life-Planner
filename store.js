@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, weekdayOfKey } from './dates.js';
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.19.0';
-export const APP_PHASE = 19;
+export const APP_VERSION = '0.20.0';
+export const APP_PHASE = 20;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -485,6 +485,117 @@ export function recentFoods(data, limit = 8) {
     if (list.length >= limit) break;
   }
   return list;
+}
+
+/* ---------- Food breakdown (read-only helpers) ---------- */
+
+// The date keys for a range ending today, oldest first: the last `range` days including today.
+export function foodRangeDays(range, today = dateKey()) {
+  const count = Math.max(1, Math.floor(Number(range)) || 1);
+  const keys = [];
+  for (let i = count - 1; i >= 0; i -= 1) keys.push(shiftDateKey(today, -i));
+  return keys;
+}
+
+// Name key for grouping the same food: ignores capitals and extra spaces.
+function foodNameKey(name) {
+  return String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// Share of the budget as a fraction (0 when the budget is zero).
+function foodShare(kcal, budget) {
+  return budget > 0 ? kcal / budget : 0;
+}
+
+// Totals for a range of days (oldest first). Only days with food count.
+export function foodRangeSummary(data, keys) {
+  let budget = 0;
+  let spent = 0;
+  let loggedDays = 0;
+  keys.forEach((key) => {
+    const items = foodDayItems(data, key);
+    if (items.length === 0) return;
+    loggedDays += 1;
+    budget += foodDayTarget(data, key);
+    spent += items.reduce((sum, item) => sum + item.kcal, 0);
+  });
+  return {
+    budget,
+    spent,
+    left: Math.max(0, budget - spent),
+    over: Math.max(0, spent - budget),
+    loggedDays,
+    totalDays: keys.length,
+    average: loggedDays ? Math.round(spent / loggedDays) : 0,
+  };
+}
+
+// Calories per meal for a range, biggest first. Meals with no food are left out.
+export function foodMealBreakdown(data, keys) {
+  const totals = {};
+  FOOD_MEALS.forEach((meal) => { totals[meal.id] = { kcal: 0, items: 0 }; });
+  keys.forEach((key) => {
+    foodDayItems(data, key).forEach((item) => {
+      if (!totals[item.meal]) return;
+      totals[item.meal].kcal += item.kcal;
+      totals[item.meal].items += 1;
+    });
+  });
+  const budget = foodRangeSummary(data, keys).budget;
+  return FOOD_MEALS
+    .map((meal, order) => ({ id: meal.id, name: meal.name, order, kcal: totals[meal.id].kcal, items: totals[meal.id].items }))
+    .filter((row) => row.kcal > 0)
+    .sort((a, b) => b.kcal - a.kcal || a.order - b.order)
+    .map((row) => ({ meal: row.id, name: row.name, kcal: row.kcal, items: row.items, share: foodShare(row.kcal, budget) }));
+}
+
+// Top foods for a range, up to `limit` per meal, biggest first.
+// Names are grouped ignoring capitals and extra spaces; the newest spelling is shown.
+export function foodTopFoods(data, keys, limit = 5) {
+  const budget = foodRangeSummary(data, keys).budget;
+  const rangeSet = new Set(keys);
+  const items = Array.isArray(data?.food?.items) ? data.food.items : [];
+  const rowsByMeal = {};
+  FOOD_MEALS.forEach((meal) => { rowsByMeal[meal.id] = new Map(); });
+
+  // Newest first, so the first spelling seen for a name is the one shown.
+  items.filter((item) => rangeSet.has(item.date))
+    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+    .forEach((item) => {
+      const rows = rowsByMeal[item.meal];
+      const key = foodNameKey(item.name);
+      if (!rows || !key) return;
+      const row = rows.get(key) || { name: item.name.trim().replace(/\s+/g, ' '), kcal: 0, times: 0 };
+      row.kcal += item.kcal;
+      row.times += 1;
+      rows.set(key, row);
+    });
+
+  const out = {};
+  FOOD_MEALS.forEach((meal) => {
+    out[meal.id] = [...rowsByMeal[meal.id].values()]
+      .sort((a, b) => b.kcal - a.kcal || b.times - a.times || a.name.localeCompare(b.name))
+      .slice(0, limit)
+      .map((row) => ({ ...row, share: foodShare(row.kcal, budget) }));
+  });
+  return out;
+}
+
+// Day rows for a range, newest first: { date, used, target, left, over, logged }.
+export function foodRangeDayRows(data, keys) {
+  return [...keys].reverse().map((date) => {
+    const items = foodDayItems(data, date);
+    const used = items.reduce((sum, item) => sum + item.kcal, 0);
+    const target = foodDayTarget(data, date);
+    return {
+      date,
+      used,
+      target,
+      left: Math.max(0, target - used),
+      over: Math.max(0, used - target),
+      logged: items.length > 0,
+    };
+  });
 }
 
 // Splits the title for the wheel centre: "Wifey's 2027" -> ["Wifey's", "2027"].
