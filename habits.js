@@ -3,12 +3,12 @@
 
 import {
   load, update, newId, sortedAreas, findArea, habitDoneSet, currentStreak, bestStreak,
-  habitNeed, habitProgress, habitTicksFor,
+  habitNeed, habitProgress, habitTicksFor, habitMonthRate, habitIsPaused, habitPausedOn,
 } from './store.js';
 import {
   icons, esc, openDialog, closeDialog, confirmDialog, showSaveError,
 } from './ui.js';
-import { dateKey, weekdayOfKey } from './dates.js';
+import { dateKey, shiftDateKey, weekdayOfKey } from './dates.js';
 import { render } from './app.js';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -68,7 +68,8 @@ function habitExtra(habit, data, today, scheduledToday, done) {
 function habitCard(habit, data, today) {
   const done = habitDoneSet(data, habit.id);
   const days = habit.days ?? [];
-  const scheduledToday = days.includes(weekdayOfKey(today));
+  const paused = habitIsPaused(habit);
+  const scheduledToday = days.includes(weekdayOfKey(today)) && !habitPausedOn(habit, today);
   const doneToday = done.has(today);
   const current = currentStreak(habit, done, today);
   const best = bestStreak(habit, done, today);
@@ -76,6 +77,10 @@ function habitCard(habit, data, today) {
   const meta = `${scheduleLabel(days)}${area ? ` · ${area.icon} ${area.name}` : ''}`;
   const need = habitNeed(habit);
   const isParts = Boolean(habit.parts?.length);
+  const rate = habitMonthRate(habit, data, today);
+  const rateText = rate.percent == null
+    ? 'No scheduled days yet this month'
+    : `${rate.done} of ${rate.scheduled} scheduled ${rate.scheduled === 1 ? 'day' : 'days'} · ${rate.percent}%`;
 
   let actionLabel = doneToday ? 'Mark as not done today' : 'Mark as done today';
   if (need > 1) {
@@ -83,23 +88,32 @@ function habitCard(habit, data, today) {
     else actionLabel = isParts ? 'Mark all parts done today' : 'Tick one more for today';
   }
 
-  const todayControl = scheduledToday
-    ? `<button type="button" class="check-btn habit-today-btn" role="checkbox" aria-checked="${doneToday}" data-habit-today="${esc(habit.id)}" aria-label="${actionLabel}: ${esc(habit.name)}"><span class="check-box">${icons.check}</span></button>`
-    : '<span class="habit-rest">Rest day</span>';
+  let todayControl;
+  if (paused) {
+    todayControl = `<button type="button" class="habit-resume-btn" data-habit-resume="${esc(habit.id)}" aria-label="Resume ${esc(habit.name)}">Resume</button>`;
+  } else if (scheduledToday) {
+    todayControl = `<button type="button" class="check-btn habit-today-btn" role="checkbox" aria-checked="${doneToday}" data-habit-today="${esc(habit.id)}" aria-label="${actionLabel}: ${esc(habit.name)}"><span class="check-box">${icons.check}</span></button>`;
+  } else {
+    todayControl = '<span class="habit-rest">Rest day</span>';
+  }
 
   return `
-    <section class="card habit-card" data-habit-card="${esc(habit.id)}">
+    <section class="card habit-card${paused ? ' habit-paused' : ''}" data-habit-card="${esc(habit.id)}">
       <div class="habit-top">
         <button type="button" class="habit-open" data-habit-edit="${esc(habit.id)}">
-          <h2 class="habit-name">${esc(habit.name)}</h2>
+          <div class="habit-name-row"><h2 class="habit-name">${esc(habit.name)}</h2>${paused ? '<span class="habit-paused-badge">Paused</span>' : ''}</div>
           <p class="habit-meta">${esc(meta)}</p>
         </button>
         ${todayControl}
       </div>
-      ${habitExtra(habit, data, today, scheduledToday, done)}
+      ${paused ? '' : habitExtra(habit, data, today, scheduledToday, done)}
       <div class="habit-streaks">
         <span class="streak">🔥 ${dayWord(current)}</span>
         <span class="streak-dim">Best: ${dayWord(best)}</span>
+      </div>
+      <div class="habit-foot">
+        <p class="habit-rate">${esc(rateText)}</p>
+        ${paused ? '' : `<button type="button" class="habit-pause-btn" data-habit-pause="${esc(habit.id)}" aria-label="Pause ${esc(habit.name)}">Pause</button>`}
       </div>
     </section>`;
 }
@@ -118,18 +132,19 @@ export function monthGrid(habits, data, year, month, today) {
     const days = habit.days ?? [];
     const cells = dayKeys.map((key) => {
       const scheduled = days.includes(weekdayOfKey(key));
+      const paused = habitPausedOn(habit, key);
       const isFuture = key > today;
       const isDone = done.has(key);
-      const prog = scheduled && !isFuture && !isDone ? habitProgress(data, habit, key, done) : null;
+      const prog = scheduled && !paused && !isFuture && !isDone ? habitProgress(data, habit, key, done) : null;
       const isPartial = Boolean(prog && prog.count > 0);
       let cls = 'hcell';
-      if (!scheduled) cls += ' off';
+      if (!scheduled || paused) cls += ' off';
       else if (isFuture) cls += ' future';
       else if (isDone) cls += ' done';
       else if (isPartial) cls += ' partial';
-      if (key === today && scheduled) cls += ' today';
-      const disabled = !scheduled || isFuture;
-      const state = !scheduled ? 'not scheduled' : isFuture ? 'future day' : isDone ? 'done' : isPartial ? `${prog.count} of ${prog.need} done` : 'not done';
+      if (key === today && scheduled && !paused) cls += ' today';
+      const disabled = !scheduled || paused || isFuture;
+      const state = paused ? 'paused' : !scheduled ? 'not scheduled' : isFuture ? 'future day' : isDone ? 'done' : isPartial ? `${prog.count} of ${prog.need} done` : 'not done';
       return `<td><button type="button" class="${cls}" data-habit-cell="${esc(habit.id)}" data-date="${key}" aria-label="${esc(habit.name)}, ${key}: ${state}"${disabled ? ' disabled' : ''}></button></td>`;
     }).join('');
     return `<tr><th class="habit-col" scope="row">${esc(habit.name)}</th>${cells}</tr>`;
@@ -153,14 +168,15 @@ export function monthGrid(habits, data, year, month, today) {
 }
 
 // Habits in the order shown today: 1) scheduled today, not done, 2) scheduled
-// today, done, 3) rest day. The saved order stays inside each group.
+// today, done, 3) rest day, 4) paused. The saved order stays inside each group.
 export function habitsForToday(habits, data, today) {
   const weekday = weekdayOfKey(today);
   return habits
     .map((habit, index) => {
-      const scheduled = (habit.days ?? []).includes(weekday);
+      const paused = habitIsPaused(habit);
+      const scheduled = !paused && (habit.days ?? []).includes(weekday);
       const done = scheduled && habitDoneSet(data, habit.id).has(today);
-      const group = !scheduled ? 2 : done ? 1 : 0;
+      const group = paused ? 3 : !scheduled ? 2 : done ? 1 : 0;
       return { habit, index, group };
     })
     .sort((a, b) => a.group - b.group || a.index - b.index)
@@ -292,6 +308,18 @@ export function mountHabits(root) {
       return;
     }
 
+    const pauseBtn = event.target.closest('[data-habit-pause]');
+    if (pauseBtn) {
+      if (setHabitPaused(pauseBtn.dataset.habitPause, true)) render({ keepScroll: true });
+      return;
+    }
+
+    const resumeBtn = event.target.closest('[data-habit-resume]');
+    if (resumeBtn) {
+      if (setHabitPaused(resumeBtn.dataset.habitResume, false)) render({ keepScroll: true });
+      return;
+    }
+
     const todayBtn = event.target.closest('[data-habit-today]');
     if (todayBtn) {
       const id = todayBtn.dataset.habitToday;
@@ -341,8 +369,9 @@ function saveTicks(habitId, key, ticks) {
   if (!data) return false;
   const habit = data.habits.find((h) => h.id === habitId);
   if (!habit) return false;
-  // Only scheduled days, and never future days.
+  // Only scheduled days, and never future or paused days.
   if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || key > today) return false;
+  if (habitPausedOn(habit, key)) return false;
   if (!(habit.days ?? []).includes(weekdayOfKey(key))) return false;
 
   const need = habitNeed(habit);
@@ -417,6 +446,36 @@ export function toggleHabitDay(habitId, key) {
   return saveTicks(habitId, key, done.has(key) ? [] : allTicks(habit));
 }
 
+/* ---------- Pausing a habit ---------- */
+
+// Pause starts today. Resume ends the pause yesterday, so the resume day counts
+// normally and paused days show like rest days. Pausing and resuming on the same
+// day leaves no pause at all.
+export function setHabitPaused(habitId, pause) {
+  const today = dateKey();
+  const ok = update((d) => {
+    const habit = d.habits.find((h) => h.id === habitId);
+    if (!habit) return;
+    const pauses = Array.isArray(habit.pauses) ? habit.pauses : [];
+    if (pause) {
+      if (!habitIsPaused(habit)) pauses.push({ start: today, end: null });
+    } else {
+      const open = [...pauses].reverse().find((entry) => entry && entry.start && !entry.end);
+      if (!open) return;
+      const yesterday = shiftDateKey(today, -1);
+      if (open.start > yesterday) {
+        habit.pauses = pauses.filter((entry) => entry !== open);
+        if (habit.pauses.length === 0) delete habit.pauses;
+        return;
+      }
+      open.end = yesterday;
+    }
+    if (pauses.length) habit.pauses = pauses;
+  });
+  if (!ok) showSaveError();
+  return ok;
+}
+
 /* ---------- Habit dialog: add / edit ---------- */
 
 function openHabitDialog({ habitId = null } = {}) {
@@ -479,6 +538,11 @@ function openHabitDialog({ habitId = null } = {}) {
           <p class="field-help">Up to 10 parts. Each part is ticked on its own; the day is done when all are ticked.</p>
           <p class="field-error" data-parts-error hidden></p>
         </div>
+        ${editing ? `<div class="field" id="habit-pause-field">
+          <span class="field-label">Pause</span>
+          <button type="button" class="btn btn-ghost btn-block" data-act="pause">${habitIsPaused(habit) ? 'Resume habit' : 'Pause habit'}</button>
+          <p class="field-help">${habitIsPaused(habit) ? 'Resume starts the habit again from today. Paused days count like rest days, so streaks stay safe.' : 'Pausing starts today. The habit stays in the list, dimmed, and paused days count like rest days so streaks stay safe.'}</p>
+        </div>` : ''}
       </div>
       <div class="dialog-actions dialog-actions-gap">
         ${editing ? '<button type="button" class="btn btn-danger-ghost" data-act="delete">Delete</button>' : ''}
@@ -499,6 +563,11 @@ function openHabitDialog({ habitId = null } = {}) {
   const partsError = wrap.querySelector('[data-parts-error]');
 
   wrap.querySelector('[data-act="cancel"]').addEventListener('click', closeDialog);
+
+  wrap.querySelector('[data-act="pause"]')?.addEventListener('click', () => {
+    closeDialog();
+    if (setHabitPaused(habit.id, !habitIsPaused(habit))) render({ keepScroll: true });
+  });
 
   wrap.querySelectorAll('.day-chip[data-type]').forEach((btn) => {
     btn.addEventListener('click', () => {

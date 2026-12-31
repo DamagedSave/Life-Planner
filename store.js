@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, shortDateLabel, weekdayOfKey } from './dates.js'
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.23.0';
-export const APP_PHASE = 23;
+export const APP_VERSION = '0.24.0';
+export const APP_PHASE = 24;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -90,7 +90,31 @@ export function validatePlanner(data) {
       return 'A goal\'s number progress is damaged.';
     }
   }
+  for (const habit of data.habits) {
+    if (habit.pauses !== undefined && !validHabitPauses(habit.pauses)) {
+      return 'A habit\'s pause history is damaged.';
+    }
+  }
   return null;
+}
+
+const HABIT_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Pause history on a habit: [{ start: 'YYYY-MM-DD', end: 'YYYY-MM-DD' | null }].
+// An open pause (no end yet) means the habit is paused now. Old habits have none.
+function validHabitPauses(pauses) {
+  if (!Array.isArray(pauses)) return false;
+  let open = 0;
+  for (const pause of pauses) {
+    if (!pause || typeof pause !== 'object' || Array.isArray(pause)) return false;
+    if (typeof pause.start !== 'string' || !HABIT_DATE_RE.test(pause.start)) return false;
+    if (pause.end === null || pause.end === undefined) {
+      open += 1;
+    } else if (typeof pause.end !== 'string' || !HABIT_DATE_RE.test(pause.end) || pause.end < pause.start) {
+      return false;
+    }
+  }
+  return open <= 1;
 }
 
 const FOOD_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -327,6 +351,23 @@ export function areaProgress(data, areaId) {
 
 /* ---------- Habits (read-only helpers) ---------- */
 
+// Pauses saved on a habit, oldest first. Each pause is { start, end }; end is
+// null while the habit is still paused.
+export function habitPauses(habit) {
+  return Array.isArray(habit?.pauses) ? habit.pauses.filter((pause) => pause && pause.start) : [];
+}
+
+// True while the habit is paused (Pause tapped, Resume not tapped yet).
+export function habitIsPaused(habit) {
+  return habitPauses(habit).some((pause) => !pause.end);
+}
+
+// True when the date falls inside a pause. Paused days act like rest days:
+// they never break a streak and are left out of done rates.
+export function habitPausedOn(habit, key) {
+  return habitPauses(habit).some((pause) => key >= pause.start && (!pause.end || key <= pause.end));
+}
+
 // The days a habit was ticked, as a Set of "YYYY-MM-DD" keys.
 export function habitDoneSet(data, habitId) {
   const list = data.habitLog?.[habitId];
@@ -350,7 +391,7 @@ export function currentStreak(habit, done, today = dateKey()) {
   const days = habit.days ?? [];
   if (days.length === 0) return 0;
   const lower = habitLowerKey(habit, done);
-  const scheduled = (key) => days.includes(weekdayOfKey(key));
+  const scheduled = (key) => days.includes(weekdayOfKey(key)) && !habitPausedOn(habit, key);
 
   let cursor = today;
   if (!(scheduled(cursor) && done.has(cursor))) cursor = shiftDateKey(cursor, -1);
@@ -374,7 +415,7 @@ export function bestStreak(habit, done, today = dateKey()) {
   let run = 0;
   let best = 0;
   while (cursor <= today) {
-    if (days.includes(weekdayOfKey(cursor))) {
+    if (days.includes(weekdayOfKey(cursor)) && !habitPausedOn(habit, cursor)) {
       if (done.has(cursor)) {
         run += 1;
         if (run > best) best = run;
@@ -385,6 +426,30 @@ export function bestStreak(habit, done, today = dateKey()) {
     cursor = shiftDateKey(cursor, 1);
   }
   return best;
+}
+
+// Done rate for the current calendar month: scheduled days from the 1st (or the
+// day the habit started, if later) up to today. Rest days and paused days are
+// left out. percent is null when there were no scheduled days yet.
+export function habitMonthRate(habit, data, today = dateKey()) {
+  const done = habitDoneSet(data, habit.id);
+  const days = habit.days ?? [];
+  const firstKey = `${today.slice(0, 8)}01`;
+  const lower = habitLowerKey(habit, done);
+  const startKey = lower > firstKey ? lower : firstKey;
+  let scheduled = 0;
+  let count = 0;
+  let cursor = startKey;
+  let guard = 0;
+  while (cursor <= today && guard < 40) {
+    if (days.includes(weekdayOfKey(cursor)) && !habitPausedOn(habit, cursor)) {
+      scheduled += 1;
+      if (done.has(cursor)) count += 1;
+    }
+    cursor = shiftDateKey(cursor, 1);
+    guard += 1;
+  }
+  return { done: count, scheduled, percent: scheduled > 0 ? Math.round((count / scheduled) * 100) : null };
 }
 
 /* ---------- Habit targets and parts ---------- */
@@ -718,7 +783,7 @@ export function weekReviewStats(data, startKey, endKey) {
     let count = 0;
     keys.forEach((key) => {
       if (key < createdKey) return;
-      if (!days.includes(weekdayOfKey(key))) return;
+      if (!days.includes(weekdayOfKey(key)) || habitPausedOn(habit, key)) return;
       scheduled += 1;
       if (done.has(key)) count += 1;
     });
