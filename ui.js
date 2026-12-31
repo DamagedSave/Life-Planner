@@ -169,11 +169,16 @@ export function mountDateField(root, id, { onChange } = {}) {
 
 /* ---------- Appearance (title + highlight colour) ---------- */
 
-// Applies the title and highlight colour to the whole app (header brand + colours).
+// Applies the title, theme and highlight colour to the whole app (header brand + colours).
 export function applyAppearance(appearance) {
-  const rootStyle = document.documentElement.style;
+  const root = document.documentElement;
+  const light = appearance.theme === 'light';
+  root.dataset.theme = light ? 'light' : 'dark';
+  const rootStyle = root.style;
   rootStyle.setProperty('--accent', appearance.accent.hex);
   rootStyle.setProperty('--accent-rgb', appearance.accent.rgb);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', light ? '#F4F2ED' : '#09090B');
 
   const brand = document.querySelector('.brand');
   if (brand) {

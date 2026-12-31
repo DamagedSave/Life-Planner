@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, shortDateLabel, weekdayOfKey } from './dates.js'
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.28.0';
-export const APP_PHASE = 28;
+export const APP_VERSION = '0.29.0';
+export const APP_PHASE = 29;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -74,7 +74,8 @@ export function validatePlanner(data) {
     const look = data.appearance;
     if (!look || typeof look !== 'object' || Array.isArray(look)) return 'The appearance settings are damaged.';
     if ((look.title !== undefined && typeof look.title !== 'string')
-      || (look.accent !== undefined && typeof look.accent !== 'string')) {
+      || (look.accent !== undefined && typeof look.accent !== 'string')
+      || (look.theme !== undefined && look.theme !== 'dark' && look.theme !== 'light')) {
       return 'The appearance settings are damaged.';
     }
   }
@@ -573,28 +574,32 @@ export function habitProgress(data, habit, key, done = habitDoneSet(data, habit.
 
 /* ---------- Appearance (title + highlight colour) ---------- */
 
-// The raw title and accent id saved in the data. Either may be empty.
+// The raw title, accent id and theme saved in the data. Any may be empty.
 function rawAppearance(data) {
   const a = data && data.appearance && typeof data.appearance === 'object' ? data.appearance : {};
   return {
     title: typeof a.title === 'string' ? a.title : '',
     accent: typeof a.accent === 'string' ? a.accent : '',
+    theme: a.theme === 'dark' || a.theme === 'light' ? a.theme : '',
   };
 }
 
-// The title and accent to show. Empty or unknown values fall back to the defaults.
+// The title, accent and theme to show. Empty or unknown values fall back to the defaults.
 export function getAppearance(data) {
   const raw = rawAppearance(data);
   const title = raw.title.trim().slice(0, 40) || DEFAULT_TITLE;
   const accent = ACCENTS.find((item) => item.id === raw.accent) || ACCENTS[0];
-  return { title, accent };
+  const theme = raw.theme === 'light' ? 'light' : 'dark';
+  return { title, accent, theme };
 }
 
-// Saves a change to the appearance settings. patch: { title?, accent? }
+// Saves a change to the appearance settings. patch: { title?, accent?, theme? }
 export function setAppearance(data, patch) {
   const next = rawAppearance(data);
   if (typeof patch.title === 'string') next.title = patch.title.slice(0, 40);
   if (typeof patch.accent === 'string') next.accent = patch.accent;
+  if (patch.theme === 'dark' || patch.theme === 'light') next.theme = patch.theme;
+  if (!next.theme) delete next.theme;
   data.appearance = next;
 }
 

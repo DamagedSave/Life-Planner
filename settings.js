@@ -34,12 +34,18 @@ export function settingsView() {
 
     <section class="card" aria-label="Appearance">
       <h2 class="card-title">Appearance</h2>
-      <p class="card-text">Make the app yours. Change the title and pick a highlight colour.</p>
+      <p class="card-text">Make the app yours. Change the title, theme and highlight colour.</p>
       <div class="field mt-12">
         <label for="app-title-input">App title</label>
         <input id="app-title-input" class="input" maxlength="40" autocomplete="off" spellcheck="false" value="${esc(app.title)}" placeholder="${esc(DEFAULT_TITLE)}">
         <p class="field-help">Shown at the top of the app. For example: Sam's 2027</p>
       </div>
+      <p class="help-title">Theme</p>
+      <div class="theme-switch" role="radiogroup" aria-label="Theme">
+        <button type="button" class="theme-opt${app.theme === 'dark' ? ' selected' : ''}" data-theme-choice="dark" role="radio" aria-checked="${app.theme === 'dark'}">Dark</button>
+        <button type="button" class="theme-opt${app.theme === 'light' ? ' selected' : ''}" data-theme-choice="light" role="radio" aria-checked="${app.theme === 'light'}">Light</button>
+      </div>
+      <p class="field-help">Light is easier to read in bright rooms. Dark stays as it is.</p>
       <p class="help-title">Highlight colour</p>
       <div class="swatches" role="radiogroup" aria-label="Highlight colour">${accentSwatches(app.accent.id)}</div>
     </section>
@@ -283,6 +289,11 @@ function applyLive(root, data) {
     btn.classList.toggle('selected', on);
     btn.setAttribute('aria-checked', String(on));
   });
+  root.querySelectorAll('.theme-opt').forEach((btn) => {
+    const on = btn.dataset.themeChoice === appearance.theme;
+    btn.classList.toggle('selected', on);
+    btn.setAttribute('aria-checked', String(on));
+  });
 }
 
 export function mountSettings(root) {
@@ -328,6 +339,15 @@ export function mountSettings(root) {
   }
 
   root.onclick = (event) => {
+    const themeOpt = event.target.closest('[data-theme-choice]');
+    if (themeOpt) {
+      if (!update((data) => setAppearance(data, { theme: themeOpt.dataset.themeChoice }))) {
+        showSaveError();
+        return;
+      }
+      applyLive(root, load());
+      return;
+    }
     const swatch = event.target.closest('[data-accent]');
     if (swatch) {
       if (!update((data) => setAppearance(data, { accent: swatch.dataset.accent }))) {
