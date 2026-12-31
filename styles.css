@@ -2834,6 +2834,93 @@ textarea.note-body:focus {
   color: var(--text-dim);
 }
 
+/* ---------- Chunk 3: copy food, favourite foods, food CSV (0.26.0) ---------- */
+
+.food-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.food-name-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.fav-star {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card-2);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.fav-star svg { width: 21px; height: 21px; }
+.fav-star:active { opacity: .75; }
+
+.fav-star.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.fav-star.on svg { fill: currentColor; }
+
+.fav-item {
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card-2);
+  overflow: hidden;
+}
+
+.fav-chip {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding-right: 6px;
+}
+
+.fav-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  padding: 0 9px 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.fav-remove svg { width: 13px; height: 13px; }
+.fav-remove:active { color: var(--accent); }
+
+.food-copy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.food-copy-choice { justify-content: space-between; }
+
+.food-copy-meta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }

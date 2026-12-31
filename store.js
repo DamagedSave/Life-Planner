@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, shortDateLabel, weekdayOfKey } from './dates.js'
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.25.0';
-export const APP_PHASE = 25;
+export const APP_VERSION = '0.26.0';
+export const APP_PHASE = 26;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -40,7 +40,7 @@ export const FOOD_MAX_KCAL = 20000;
 export const FOOD_MAX_AMOUNT = 99;
 
 function emptyFood() {
-  return { defaultTarget: FOOD_DEFAULT_TARGET, targets: {}, items: [] };
+  return { defaultTarget: FOOD_DEFAULT_TARGET, targets: {}, items: [], favourites: [] };
 }
 
 // The shape of an empty planner. Sections are filled in by later phases.
@@ -147,6 +147,15 @@ function validFood(food) {
     return false;
   }
   if (!Array.isArray(food.items)) return false;
+  if (food.favourites !== undefined) {
+    if (!Array.isArray(food.favourites)) return false;
+    const good = food.favourites.every((fav) => fav && typeof fav === 'object' && !Array.isArray(fav)
+      && typeof fav.name === 'string' && fav.name.trim() !== ''
+      && typeof fav.kcal === 'number' && Number.isInteger(fav.kcal)
+      && fav.kcal >= 1 && fav.kcal <= FOOD_MAX_KCAL
+      && FOOD_MEALS.some((meal) => meal.id === fav.meal));
+    if (!good) return false;
+  }
   return food.items.every((item) => item && typeof item === 'object' && !Array.isArray(item)
     && typeof item.id === 'string' && item.id !== ''
     && FOOD_DATE_RE.test(item.date)
@@ -600,6 +609,7 @@ function ensureFood(data) {
   const food = data.food;
   if (!food.targets || typeof food.targets !== 'object' || Array.isArray(food.targets)) food.targets = {};
   if (!Array.isArray(food.items)) food.items = [];
+  if (!Array.isArray(food.favourites)) food.favourites = [];
   if (!isTargetNumber(food.defaultTarget)) food.defaultTarget = FOOD_DEFAULT_TARGET;
   return food;
 }
@@ -692,6 +702,55 @@ export function recentFoods(data, limit = 8) {
     if (list.length >= limit) break;
   }
   return list;
+}
+
+// Favourite foods saved by the user, in saved order. Empty for old data.
+export function favouriteFoods(data) {
+  const list = foodBlock(data).favourites;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((fav) => fav && typeof fav === 'object' && typeof fav.name === 'string')
+    .map((fav) => ({ name: fav.name, kcal: fav.kcal, meal: fav.meal }));
+}
+
+// True when a favourite with this name (ignoring capitals and extra spaces) is saved.
+export function isFavouriteFood(data, name) {
+  const key = foodNameKey(name);
+  if (!key) return false;
+  return favouriteFoods(data).some((fav) => foodNameKey(fav.name) === key);
+}
+
+// Adds a favourite (same name is replaced), or removes it when it is already saved.
+// Returns true when the food is now a favourite, false when it was removed.
+// Callers check the name, calories and meal before calling this.
+export function toggleFavouriteFood(data, entry) {
+  const food = ensureFood(data);
+  const name = String(entry?.name ?? '').trim().replace(/\s+/g, ' ');
+  const key = foodNameKey(name);
+  const index = food.favourites.findIndex((fav) => foodNameKey(fav?.name) === key);
+  if (index >= 0) {
+    food.favourites.splice(index, 1);
+    return false;
+  }
+  food.favourites.push({ name, kcal: entry.kcal, meal: entry.meal });
+  return true;
+}
+
+// All food ever logged as CSV text, one row per item, oldest day first.
+// Columns: Date, Meal, Food, Amount, Calories each, Total calories.
+export function foodCsv(data) {
+  const items = Array.isArray(data?.food?.items) ? [...data.food.items] : [];
+  items.sort((a, b) => String(a.date).localeCompare(String(b.date)) || (a.createdAt ?? 0) - (b.createdAt ?? 0));
+  const cell = (value) => {
+    const text = String(value ?? '');
+    return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  };
+  const mealName = (id) => FOOD_MEALS.find((meal) => meal.id === id)?.name ?? id;
+  const rows = [['Date', 'Meal', 'Food', 'Amount', 'Calories each', 'Total calories']];
+  items.forEach((item) => {
+    rows.push([item.date, mealName(item.meal), item.name, foodItemAmount(item), item.kcal, foodItemKcal(item)]);
+  });
+  return `${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n`;
 }
 
 /* ---------- Food breakdown (read-only helpers) ---------- */

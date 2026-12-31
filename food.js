@@ -7,6 +7,7 @@ import {
   foodDefaultTarget, foodDayTarget, foodDayItems, foodDayStatus, foodMealTotals,
   foodItemAmount, foodItemKcal,
   addFoodItem, setFoodDayTarget, recentFoods,
+  favouriteFoods, isFavouriteFood, toggleFavouriteFood,
   foodRangeDays, foodRangeSummary, foodRangeDayRows, foodMealBreakdown, foodTopFoods,
 } from './store.js';
 import {
@@ -78,6 +79,14 @@ function mealSections(data, date) {
         </div>
       </section>`;
   }).join('');
+}
+
+// Button that copies items from the day before the shown day. Off when that day has no food.
+function copyButtonHtml(data, date, today) {
+  const prev = shiftDateKey(date, -1);
+  const label = date === today ? 'Copy yesterday' : `Copy from ${shortDateLabel(prev)}`;
+  const none = foodDayItems(data, prev).length === 0;
+  return `<button type="button" class="btn btn-ghost btn-block" id="food-copy-btn"${none ? ' disabled' : ''}>${icons.copy} ${esc(label)}</button>`;
 }
 
 /* ---------- Chart: stacked meal columns against the target ---------- */
@@ -277,6 +286,7 @@ function todayView(data, today, range) {
       <button type="button" class="btn btn-primary btn-compact" id="food-add-btn">${icons.plus} Add food</button>
     </div>
     ${summaryCard(data, today)}
+    ${copyButtonHtml(data, today, today)}
     ${body}
     <a class="btn btn-ghost btn-block" href="#/food/breakdown">${icons.trend} Breakdown · 7 / 30 / 90 days</a>
     ${mealSections(data, today)}`;
@@ -297,6 +307,7 @@ function dayView(data, key, today) {
       <button type="button" class="icon-btn" data-food-step="1" aria-label="Next day"${isToday ? ' disabled' : ''}>${icons.forward}</button>
     </div>
     ${summaryCard(data, key)}
+    ${copyButtonHtml(data, key, today)}
     ${mealSections(data, key)}`;
 }
 
@@ -582,6 +593,80 @@ function breakdownView(data, today, range) {
     ${body}`;
 }
 
+/* ---------- Copy food from the day before ---------- */
+
+function openCopyDialog(date, today) {
+  const data = load();
+  if (!data) return;
+
+  const prev = shiftDateKey(date, -1);
+  const prevItems = foodDayItems(data, prev);
+  const fromText = dayLabel(prev);
+  const toText = date === today ? 'today' : dayLabel(date);
+
+  let body;
+  if (prevItems.length === 0) {
+    body = `
+      <p class="dialog-text">No food logged on ${esc(fromText)}. Nothing to copy.</p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-primary btn-block" data-act="cancel">OK</button>
+      </div>`;
+  } else {
+    const meals = FOOD_MEALS
+      .map((meal) => ({ ...meal, items: prevItems.filter((item) => item.meal === meal.id) }))
+      .filter((meal) => meal.items.length > 0);
+    const sum = (list) => list.reduce((total, item) => total + foodItemKcal(item), 0);
+    const plural = (count) => `${count} ${count === 1 ? 'item' : 'items'}`;
+    const choice = (value, label, list) => `
+        <button type="button" class="btn btn-ghost btn-block food-copy-choice" data-copy="${value}">
+          <span>${esc(label)} · ${plural(list.length)}</span>
+          <span class="food-copy-meta">${fmt(sum(list))} kcal</span>
+        </button>`;
+    body = `
+      <p class="dialog-text">From ${esc(fromText)}. Copied items are added to ${esc(toText)}. Nothing is removed.</p>
+      <div class="food-copy-list">
+        ${choice('all', 'All', prevItems)}
+        ${meals.map((meal) => choice(meal.id, meal.name, meal.items)).join('')}
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost btn-block" data-act="cancel">Cancel</button>
+      </div>`;
+  }
+
+  const wrap = openDialog(`
+    <h2 class="dialog-title">Copy food</h2>
+    ${body}`, { label: 'Copy food' });
+
+  wrap.querySelector('[data-act="cancel"]').addEventListener('click', closeDialog);
+
+  wrap.querySelectorAll('[data-copy]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const selection = btn.dataset.copy;
+      const chosen = selection === 'all' ? prevItems : prevItems.filter((item) => item.meal === selection);
+      const base = Date.now();
+      const ok = update((d) => {
+        chosen.forEach((item, index) => {
+          addFoodItem(d, {
+            id: newId(),
+            date,
+            meal: item.meal,
+            name: item.name,
+            kcal: item.kcal,
+            amount: foodItemAmount(item),
+            createdAt: base + index,
+          });
+        });
+      });
+      if (!ok) {
+        showSaveError();
+        return;
+      }
+      closeDialog();
+      render({ keepScroll: true });
+    });
+  });
+}
+
 /* ---------- Food item dialog (add / edit) ---------- */
 
 function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
@@ -596,6 +681,19 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
   const title = editing ? 'Edit food' : 'Add food';
   let chosenMeal = editing ? item.meal : (meal || mealForNow());
   const recents = editing ? [] : recentFoods(data, 8);
+  const favs = editing ? [] : favouriteFoods(data);
+
+  // Favourite chips, shown above Recent foods in Add food.
+  const favsMarkup = (list) => (list.length ? `
+          <span class="field-label">Favourites</span>
+          <div class="quick-row">
+            ${list.map((fav, index) => `<span class="fav-item"><button type="button" class="quick-chip fav-chip" data-fav="${index}"><span>${esc(fav.name)}</span><span class="recent-kcal">${fmt(fav.kcal)}</span></button><button type="button" class="fav-remove" data-fav-remove="${index}" aria-label="Remove ${esc(fav.name)} from favourites">${icons.close}</button></span>`).join('')}
+          </div>` : '');
+
+  const favsField = editing ? '' : `
+        <div class="field" id="food-favs-wrap"${favs.length ? '' : ' hidden'}>
+          ${favsMarkup(favs)}
+        </div>`;
 
   const recentsField = recents.length ? `
         <div class="field" id="food-recents-wrap">
@@ -609,10 +707,14 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
     <h2 class="dialog-title">${title}</h2>
     <form id="food-form" novalidate>
       <div class="form-stack">
+        ${favsField}
         ${recentsField}
         <div class="field">
           <label for="food-name">Food</label>
-          <input id="food-name" class="input" maxlength="80" autocomplete="off" placeholder="e.g. Chicken salad" value="${esc(item?.name ?? '')}">
+          <div class="food-name-row">
+            <input id="food-name" class="input" maxlength="80" autocomplete="off" placeholder="e.g. Chicken salad" value="${esc(item?.name ?? '')}">
+            <button type="button" class="fav-star" id="food-fav-btn" aria-pressed="false" aria-label="Save as favourite">${icons.star}</button>
+          </div>
         </div>
         <div class="food-two-col">
           <div class="field">
@@ -647,6 +749,8 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
   const totalEl = wrap.querySelector('#food-total-hint');
   const errorEl = wrap.querySelector('[data-error]');
   const recentsWrap = wrap.querySelector('#food-recents-wrap');
+  const favsWrap = wrap.querySelector('#food-favs-wrap');
+  const starBtn = wrap.querySelector('#food-fav-btn');
 
   function showError(message, field) {
     errorEl.textContent = message;
@@ -671,7 +775,29 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
   function syncRecents() {
     if (recentsWrap) recentsWrap.hidden = nameEl.value.trim() !== '';
   }
-  nameEl.addEventListener('input', syncRecents);
+
+  // The star shows on when a favourite with the typed name is saved.
+  function syncStar() {
+    const on = isFavouriteFood(load(), nameEl.value);
+    starBtn.classList.toggle('on', on);
+    starBtn.setAttribute('aria-pressed', String(on));
+    starBtn.setAttribute('aria-label', on ? 'Remove from favourites' : 'Save as favourite');
+  }
+
+  function renderFavs() {
+    if (!favsWrap) return;
+    const list = favouriteFoods(load());
+    favsWrap.hidden = list.length === 0;
+    favsWrap.innerHTML = favsMarkup(list);
+  }
+
+  nameEl.addEventListener('input', () => {
+    syncRecents();
+    syncStar();
+  });
+
+  renderFavs();
+  syncStar();
 
   // Show the sum only when the amount is two or more and both numbers are valid.
   function syncTotal() {
@@ -696,8 +822,70 @@ function openFoodDialog({ itemId = null, date = dateKey(), meal = null } = {}) {
       selectMeal(recent.meal);
       syncRecents();
       syncTotal();
+      syncStar();
       kcalEl.focus();
     });
+  });
+
+  // Favourite chips fill name, calories and meal with Amount 1. The small × removes a favourite.
+  if (favsWrap) {
+    favsWrap.addEventListener('click', (event) => {
+      const chip = event.target.closest('[data-fav]');
+      if (chip) {
+        const fav = favouriteFoods(load())[Number(chip.dataset.fav)];
+        if (!fav) return;
+        nameEl.value = fav.name;
+        kcalEl.value = String(fav.kcal);
+        amountEl.value = '1';
+        selectMeal(fav.meal);
+        syncRecents();
+        syncTotal();
+        syncStar();
+        kcalEl.focus();
+        return;
+      }
+      const remove = event.target.closest('[data-fav-remove]');
+      if (remove) {
+        const fav = favouriteFoods(load())[Number(remove.dataset.favRemove)];
+        if (!fav) return;
+        if (!update((d) => toggleFavouriteFood(d, fav))) {
+          showSaveError();
+          return;
+        }
+        renderFavs();
+        syncStar();
+      }
+    });
+  }
+
+  // Star saves the typed name, calories each and meal as a favourite, or removes it again.
+  starBtn.addEventListener('click', () => {
+    const name = nameEl.value.trim().replace(/\s+/g, ' ');
+    if (!name) {
+      showError('Give this food a name first.', nameEl);
+      return;
+    }
+    const current = load();
+    if (!current) return;
+    let ok;
+    if (isFavouriteFood(current, name)) {
+      ok = update((d) => toggleFavouriteFood(d, { name }));
+    } else {
+      const rawKcal = kcalEl.value.trim();
+      const kcal = Number(rawKcal);
+      if (!/^\d+$/.test(rawKcal) || kcal < 1 || kcal > FOOD_MAX_KCAL) {
+        showError(`Enter the calories as a whole number from 1 to ${fmt(FOOD_MAX_KCAL)} first.`, kcalEl);
+        return;
+      }
+      ok = update((d) => toggleFavouriteFood(d, { name, kcal, meal: chosenMeal }));
+    }
+    if (!ok) {
+      showSaveError();
+      return;
+    }
+    errorEl.hidden = true;
+    renderFavs();
+    syncStar();
   });
 
   errorEl.hidden = true;
@@ -862,6 +1050,10 @@ export function mountFood(root, param) {
   root.onclick = (event) => {
     if (event.target.closest('#food-add-btn')) {
       openFoodDialog({ date: today });
+      return;
+    }
+    if (event.target.closest('#food-copy-btn')) {
+      openCopyDialog(date, today);
       return;
     }
     const add = event.target.closest('[data-food-add]');

@@ -3,7 +3,7 @@
 
 import {
   load, save, clear, update, emptyData, validatePlanner, getAppearance, setAppearance,
-  foodDefaultTarget, setFoodDefaultTarget, FOOD_MIN_TARGET, FOOD_MAX_TARGET,
+  foodDefaultTarget, setFoodDefaultTarget, FOOD_MIN_TARGET, FOOD_MAX_TARGET, foodCsv,
   APP_VERSION, DEFAULT_TITLE,
 } from './store.js';
 import {
@@ -57,6 +57,11 @@ export function settingsView() {
         <button type="button" class="btn btn-primary btn-block" id="food-target-save">Save target</button>
       </div>
       <p class="saved-note" id="food-target-status" aria-live="polite"></p>
+      <p class="field-help">All food ever logged as a spreadsheet file, one row per item: Date, Meal, Food, Amount, Calories each, Total calories.</p>
+      <div class="settings-actions">
+        <button type="button" class="btn btn-ghost btn-block" id="food-csv-btn">${icons.download} Export food CSV</button>
+      </div>
+      <p class="saved-note" id="food-csv-status" aria-live="polite"></p>
     </section>
 
     <section class="card" aria-label="Backup">
@@ -108,13 +113,9 @@ export function settingsView() {
 
 /* ---------- Export ---------- */
 
-function exportData() {
-  const data = load();
-  if (!data) return;
-
-  const payload = { app: 'sams-2027', format: 1, exportedAt: new Date().toISOString(), data };
-  const filename = `sams-2027-backup-${dateKey()}.json`;
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+// Starts a file download in the browser.
+function downloadFile(filename, text, type) {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -123,9 +124,34 @@ function exportData() {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function exportData() {
+  const data = load();
+  if (!data) return;
+
+  const payload = { app: 'sams-2027', format: 1, exportedAt: new Date().toISOString(), data };
+  const filename = `sams-2027-backup-${dateKey()}.json`;
+  downloadFile(filename, JSON.stringify(payload, null, 2), 'application/json');
 
   const status = document.getElementById('export-status');
   if (status) status.textContent = `Backup downloaded: ${filename}`;
+}
+
+/* ---------- Food CSV export ---------- */
+
+function exportFoodCsv() {
+  const data = load();
+  if (!data) return;
+  const status = document.getElementById('food-csv-status');
+  const count = Array.isArray(data?.food?.items) ? data.food.items.length : 0;
+  if (count === 0) {
+    if (status) status.textContent = 'No food logged yet. Nothing to export.';
+    return;
+  }
+  const filename = `sams-2027-food-${dateKey()}.csv`;
+  downloadFile(filename, `\uFEFF${foodCsv(data)}`, 'text/csv;charset=utf-8');
+  if (status) status.textContent = `Food CSV downloaded: ${filename} (${count} ${count === 1 ? 'item' : 'items'})`;
 }
 
 /* ---------- Import ---------- */
@@ -162,6 +188,7 @@ function parseBackup(text) {
       defaultTarget: raw.food.defaultTarget,
       targets: { ...raw.food.targets },
       items: raw.food.items.map((item) => ({ ...item })),
+      favourites: Array.isArray(raw.food.favourites) ? raw.food.favourites.map((fav) => ({ ...fav })) : [],
     };
   }
   return { data };
@@ -299,6 +326,10 @@ export function mountSettings(root) {
     }
     if (event.target.closest('#export-btn')) {
       exportData();
+      return;
+    }
+    if (event.target.closest('#food-csv-btn')) {
+      exportFoodCsv();
       return;
     }
     if (event.target.closest('#import-btn')) {
