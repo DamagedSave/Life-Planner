@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, shortDateLabel, weekdayOfKey } from './dates.js'
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.26.0';
-export const APP_PHASE = 26;
+export const APP_VERSION = '0.27.0';
+export const APP_PHASE = 27;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
@@ -77,6 +77,10 @@ export function validatePlanner(data) {
       || (look.accent !== undefined && typeof look.accent !== 'string')) {
       return 'The appearance settings are damaged.';
     }
+  }
+  if (data.lastBackupAt !== undefined && (typeof data.lastBackupAt !== 'number'
+    || !Number.isFinite(data.lastBackupAt) || data.lastBackupAt <= 0)) {
+    return 'The last backup date is damaged.';
   }
   if (data.food !== undefined && !validFood(data.food)) return 'The food log is damaged.';
   for (const key of ['areas', 'goals', 'tasks', 'habits', 'notes']) {
@@ -592,6 +596,29 @@ export function setAppearance(data, patch) {
   if (typeof patch.title === 'string') next.title = patch.title.slice(0, 40);
   if (typeof patch.accent === 'string') next.accent = patch.accent;
   data.appearance = next;
+}
+
+/* ---------- Backup reminder helpers ---------- */
+
+// When a backup file was last exported (ms time), or null when none was saved yet.
+export function lastBackupAt(data) {
+  const value = data?.lastBackupAt;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+// Records the time of a backup file export.
+export function setLastBackup(data, time = Date.now()) {
+  data.lastBackupAt = time;
+}
+
+// How long ago the last backup was made: "never", "today", "yesterday" or "12 days ago".
+export function lastBackupAgo(data, today = dateKey()) {
+  const at = lastBackupAt(data);
+  if (at === null) return 'never';
+  const days = dayDiffKeys(dateKey(new Date(at)), today);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return `${days} days ago`;
 }
 
 /* ---------- Food and calories ---------- */

@@ -4,7 +4,7 @@
 import {
   load, save, clear, update, emptyData, validatePlanner, getAppearance, setAppearance,
   foodDefaultTarget, setFoodDefaultTarget, FOOD_MIN_TARGET, FOOD_MAX_TARGET, foodCsv,
-  APP_VERSION, DEFAULT_TITLE,
+  setLastBackup, lastBackupAgo, APP_VERSION, DEFAULT_TITLE,
 } from './store.js';
 import {
   icons, esc, openDialog, closeDialog, confirmDialog, showSaveError, accentSwatches, applyAppearance,
@@ -67,6 +67,7 @@ export function settingsView() {
     <section class="card" aria-label="Backup">
       <h2 class="card-title">Backup</h2>
       <p class="card-text">Save a backup file of everything on this device, or load a backup from a file.</p>
+      <p class="backup-last" id="last-backup-line">Last backup: ${esc(lastBackupAgo(data))}</p>
       <div class="settings-actions">
         <button type="button" class="btn btn-primary btn-block" id="export-btn">${icons.download} Export data</button>
         <button type="button" class="btn btn-ghost btn-block" id="import-btn">${icons.upload} Import data</button>
@@ -127,13 +128,22 @@ function downloadFile(filename, text, type) {
 }
 
 function exportData() {
+  if (!load()) return;
+  const now = Date.now();
+  // Record the backup time first, so the backup file carries the same time.
+  if (!update((d) => setLastBackup(d, now))) {
+    showSaveError();
+    return;
+  }
   const data = load();
   if (!data) return;
 
-  const payload = { app: 'sams-2027', format: 1, exportedAt: new Date().toISOString(), data };
+  const payload = { app: 'sams-2027', format: 1, exportedAt: new Date(now).toISOString(), data };
   const filename = `sams-2027-backup-${dateKey()}.json`;
   downloadFile(filename, JSON.stringify(payload, null, 2), 'application/json');
 
+  const line = document.getElementById('last-backup-line');
+  if (line) line.textContent = `Last backup: ${lastBackupAgo(data)}`;
   const status = document.getElementById('export-status');
   if (status) status.textContent = `Backup downloaded: ${filename}`;
 }
@@ -183,6 +193,9 @@ function parseBackup(text) {
   data.habitLog = raw.habitLog;
   if (raw.habitTicks && typeof raw.habitTicks === 'object' && !Array.isArray(raw.habitTicks)) data.habitTicks = raw.habitTicks;
   if (raw.appearance && typeof raw.appearance === 'object') data.appearance = { ...raw.appearance };
+  if (typeof raw.lastBackupAt === 'number' && Number.isFinite(raw.lastBackupAt) && raw.lastBackupAt > 0) {
+    data.lastBackupAt = raw.lastBackupAt;
+  }
   if (raw.food && typeof raw.food === 'object' && !Array.isArray(raw.food)) {
     data.food = {
       defaultTarget: raw.food.defaultTarget,

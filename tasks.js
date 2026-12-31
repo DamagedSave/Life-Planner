@@ -100,9 +100,15 @@ export function openTaskDialog({ taskId = null, defaultDue = '', defaultGoalId =
   const currentDue = editing ? (task.due ?? '') : (defaultDue ?? '');
   const currentGoal = editing ? (task.goalId ?? '') : (defaultGoalId ?? '');
   const today = dateKey();
+  const overdue = editing && !task.done && Boolean(task.due) && task.due < today;
 
   const wrap = openDialog(`
     <h2 class="dialog-title">${title}</h2>
+    ${overdue ? `
+      <div class="overdue-moves" role="group" aria-label="Move this overdue task">
+        <button type="button" class="btn btn-ghost overdue-move" data-task-move="today">Move to Today</button>
+        <button type="button" class="btn btn-ghost overdue-move" data-task-move="tomorrow">Move to Tomorrow</button>
+      </div>` : ''}
     <form id="task-form" novalidate>
       <div class="form-stack">
         <div class="field">
@@ -137,6 +143,24 @@ export function openTaskDialog({ taskId = null, defaultDue = '', defaultGoalId =
   const goalSelect = wrap.querySelector('#task-goal');
 
   wrap.querySelector('[data-act="cancel"]').addEventListener('click', closeDialog);
+
+  // Overdue tasks: one tap moves the due date to today or tomorrow and closes the dialog.
+  wrap.querySelectorAll('[data-task-move]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const due = btn.dataset.taskMove === 'today' ? today : shiftDateKey(today, 1);
+      const ok = update((d) => {
+        const target = d.tasks.find((t) => t.id === task.id);
+        if (!target) return;
+        target.due = due;
+      });
+      if (!ok) {
+        showSaveError();
+        return;
+      }
+      closeDialog();
+      render({ keepScroll: true });
+    });
+  });
 
   // Quick date chips stay in sync with the date selects.
   const chips = [...wrap.querySelectorAll('[data-quick]')];
