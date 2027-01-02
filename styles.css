@@ -2164,6 +2164,7 @@ textarea.note-body:focus {
 .food-seg-1 { fill: rgba(var(--accent-rgb), .74); }
 .food-seg-2 { fill: rgba(var(--accent-rgb), .52); }
 .food-seg-3 { fill: rgba(var(--accent-rgb), .34); }
+.food-seg-4 { fill: rgba(var(--accent-rgb), .2); }
 
 .food-target-line {
   stroke: var(--chart-line);
@@ -2251,6 +2252,7 @@ textarea.note-body:focus {
 .meal-dot.meal-1, .meal-bg-1 { background: rgba(var(--accent-rgb), .74); }
 .meal-dot.meal-2, .meal-bg-2 { background: rgba(var(--accent-rgb), .52); }
 .meal-dot.meal-3, .meal-bg-3 { background: rgba(var(--accent-rgb), .34); }
+.meal-dot.meal-4, .meal-bg-4 { background: rgba(var(--accent-rgb), .2); }
 
 .food-chart-note {
   margin: 8px 0 0;

@@ -32,6 +32,7 @@ export const FOOD_MEALS = [
   { id: 'lunch', name: 'Lunch' },
   { id: 'dinner', name: 'Dinner' },
   { id: 'snack', name: 'Snacks' },
+  { id: 'drinks', name: 'Drinks' },
 ];
 export const FOOD_DEFAULT_TARGET = 2000;
 export const FOOD_MIN_TARGET = 500;
