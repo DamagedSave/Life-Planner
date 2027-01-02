@@ -10,8 +10,8 @@ import { dateKey, shiftDateKey, shortDateLabel, weekdayOfKey } from './dates.js'
 export const STORAGE_KEY = 'lifePlanner.v1';
 export const SCHEMA_VERSION = 1;
 export const MAX_AREAS = 8;
-export const APP_VERSION = '0.29.0';
-export const APP_PHASE = 29;
+export const APP_VERSION = '0.30.0';
+export const APP_PHASE = 30;
 
 // Title and highlight colour. The user can change both in Appearance.
 export const DEFAULT_TITLE = "Sam's 2027";
