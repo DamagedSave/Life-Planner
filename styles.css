@@ -3009,6 +3009,10 @@ textarea.note-body:focus {
 }
 
 .fav-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
   border: 0;
   border-radius: 0;
   background: transparent;
