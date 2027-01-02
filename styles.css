@@ -781,6 +781,17 @@ select.input {
   color: var(--text-dim);
 }
 
+/* Easter egg: hidden note shown after five quick taps on the hub centre */
+.wheel-easter {
+  margin: -10px 14px -4px;
+  text-align: center;
+  font-size: 12.5px;
+  font-style: italic;
+  line-height: 1.45;
+  color: var(--text-dim);
+  opacity: .8;
+}
+
 /* ---------- Setup ---------- */
 
 .setup {

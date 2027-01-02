@@ -105,6 +105,14 @@ function reviewDayCard(today) {
     </section>`;
 }
 
+// Easter egg: five quick taps on the hub centre of the root wheel show a small note under the wheel.
+// The note stays for the rest of the session and is hidden again after a reload.
+const HUB_TAP_COUNT = 5;
+const HUB_TAP_GAP_MS = 1500;
+let hubTaps = 0;
+let hubLastTapAt = 0;
+let hubNoteSeen = false;
+
 // #/dashboard          -> root wheel (app title in the middle, areas around it)
 // #/dashboard/<areaId> -> focus wheel (that area in the middle, its goals around it)
 function dashboardView(areaId) {
@@ -141,6 +149,9 @@ function dashboardView(areaId) {
     (max, habit) => Math.max(max, bestStreak(habit, habitDoneSet(data, habit.id), today)),
     0
   );
+  const hubNote = focus
+    ? ''
+    : `<p class="wheel-easter" id="wheel-easter"${hubNoteSeen ? '' : ' hidden'}>Built with love for the two at the centre. Emma and Natasha.</p>`;
   const now = new Date();
   const habitGrid = !focus && data.habits.length
     ? monthGrid(data.habits, data, now.getFullYear(), now.getMonth(), today)
@@ -151,6 +162,8 @@ function dashboardView(areaId) {
       ${renderWheel(data, focus ? focus.id : null)}
       ${wheelActions}
     </section>
+
+    ${hubNote}
 
     <section class="card" aria-label="Today">
       <div class="row-between">
@@ -188,6 +201,19 @@ function dashboardView(areaId) {
 
 function mountDashboard(root) {
   root.onclick = (event) => {
+    const hub = event.target.closest('.wheel-centre');
+    if (hub && !hub.classList.contains('wheel-centre-link')) {
+      const now = Date.now();
+      hubTaps = now - hubLastTapAt <= HUB_TAP_GAP_MS ? hubTaps + 1 : 1;
+      hubLastTapAt = now;
+      if (hubTaps >= HUB_TAP_COUNT && !hubNoteSeen) {
+        hubTaps = 0;
+        hubNoteSeen = true;
+        const note = root.querySelector('#wheel-easter');
+        if (note) note.hidden = false;
+      }
+      return;
+    }
     if (event.target.closest('#add-area-btn')) {
       openAddArea();
       return;
