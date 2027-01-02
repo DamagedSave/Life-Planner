@@ -4,7 +4,7 @@
 // On install the new cache is filled and takes over at once (skipWaiting + clients.claim),
 // so the new version loads silently the next time the app is opened.
 
-const CACHE_NAME = 'sams-2027-v28';
+const CACHE_NAME = 'sams-2027-v29';
 
 const APP_FILES = [
   './',
@@ -34,10 +34,12 @@ const APP_FILES = [
 ];
 
 // Fill the cache with every app file, then take over right away.
+// cache: 'reload' skips the browser HTTP cache (GitHub Pages keeps files
+// for 10 minutes), so a new cache never fills with old files.
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_FILES))
+      .then((cache) => cache.addAll(APP_FILES.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
   );
 });
